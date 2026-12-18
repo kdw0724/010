@@ -72,13 +72,13 @@ const savePlot = () => LS.set('plot', G.plot);
 
 /* ---------- AI 전체 플롯 설계 ---------- */
 let plotBusy = false;
-async function makePlot() {
+async function makePlot(brokenNote) {
   if (plotBusy || typeof CFG === 'undefined' || !CFG.key) return false;
   plotBusy = true;
   try {
     const out = await callOR([
       { role: 'system', content: '너는 장편 인터랙티브 소설의 기획자다. 주어진 세계관과 작가의 절대 플롯을 반드시 만족하는 전체 플롯을 짠다. 도입·전개·위기·절정·결말 5단계, 각 단계 1~2문장, 핵심 인물·갈등·복선 포함. 한국어, 단계 목록만 출력.' },
-      { role: 'user', content: `[플레이 모드] ${GENRES[G.genre]?.name || ''}\n[세계관]\n${worldText() || '(자유)'}\n[세계 법칙]\n${G.laws.join('\n') || '(없음)'}\n[스토리 관여 플롯] ${G.plot.theme || '(없음)'}\n[결말 플롯] ${G.plot.ending || '(없음)'}` }
+      { role: 'user', content: `[플레이 모드] ${GENRES[G.genre]?.name || ''}\n[세계관]\n${worldText() || '(자유)'}\n[세계 법칙]\n${G.laws.join('\n') || '(없음)'}\n[스토리 관여 플롯] ${G.plot.theme || '(없음)'}\n[결말 플롯] ${G.plot.ending || '(없음)'}${brokenNote ? `\n\n[재설계 요청] 주인공의 행동으로 다음 예정 서사가 무산됐다: ${brokenNote}\n지금까지의 흐름을 존중해 이후 플롯을 다시 짜되, 결말 플롯은 반드시 유지.\n[기존 플롯]\n${G.plot.ai || ''}\n[현재 상황]\n${window.DICT ? DICT.context() : ''}\n[장기 연대기] ${G.chronicle || '(없음)'}` : ''}` }
     ], { stream: false, max: 700 });
     if (out.trim()) { G.plot.ai = out.trim(); G.plot.aiAuto = true; savePlot(); toast('📜 전체 플롯 설계 완료'); }
     return true;

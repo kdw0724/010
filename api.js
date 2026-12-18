@@ -260,8 +260,11 @@ TM:일차:DAWN/DY/DUSK/NT   (시간이 흐르면 갱신)
 PG:단계1~5:진척%:다음 목표   (AI 전체 플롯 대비 현재 위치)
 ME:항목:값   (주인공의 칭호·평판·소문·약점·소지 비밀 등)
 SS:현재 장면 요약   (매 턴 반드시 1줄, 80자 이내. 장소·누가·무엇을·긴장 포인트)
+PL:ID:예정 서사(앞으로 일어날 사건·떡밥, 짧게):성립 조건 대상ID(a+b, 이 대상이 살아있거나 유지돼야 성립):영향받는 인물ID(a+b):WAIT/BROKEN/ALT/DONE
+  (AI 전체 플롯과 세계 흐름상 앞으로 일어날 일은 PL로 3~6개 유지. 실현되면 DONE. 주인공 행동으로 조건이 깨지면 BROKEN으로 바꾸고 그 여파를 아래 규칙대로 기록)
+연쇄 규칙: 주인공의 행동이 누군가의 운명·세력·예정 서사를 바꾸면 영향받는 모든 인물(N/NC: 감정·호감·목표·신분), 세력(F/FR), 대체 서사(PL 새 ID, ALT 또는 WAIT)까지 같은 턴에 모두 갱신한다. 결말 플롯은 어떤 경우에도 유지되도록 대체 서사를 짠다.
 H:연대기 토큰   (매 턴 반드시 1~3줄. 일어난 일을 시간순 토큰으로 압축. 공백 없이 붙여도 됨)
-  D3d 시간(일차+a새벽/d낮/e저녁/n밤) @L2 장소 +N5 등장·만남 -N5 떠남·헤어짐 xN5 사망 P4 관련 사건
+  D3d 시간(일차+a새벽/d낮/e저녁/n밤) @L2 장소 +N5 등장·만남 -N5 떠남·헤어짐 xN5 사망 xF3 세력 궤멸 xP7 예정 사건 무산 P4 관련 사건
   E9!s 사건유형번호(EVT)+결과(v승리 d패배 k살해 s구출 c완료 f실패 r도주 t합의 b배신)
   N5h+30 호감 N5e8 감정(EMO) N5r5 관계(R) N5t2 트라우마(T) N5l+10 신뢰
   F2~F3w 세력관계(a동맹 w전쟁 t교역 v종속 r경쟁 n중립 h비밀협력 c휴전) F2p-10 세력평판
@@ -282,13 +285,37 @@ async function dataPass(raw, ctx) {
     { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[AI 전체 플롯]\n${G.plot?.ai || '(없음)'}\n[결말 플롯] ${G.plot?.ending || '(없음)'}\n[다음 신규 ID] ${DICT.nextIds()}\n[최근 연대기]\n${(G.ledger || []).slice(-5).join('\n') || '(없음)'}\n[현재 DB]\n${db}\n[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
   ], { stream: false, max: 900, model: CFG.dataModel });
   if (G.turn < turn) return; // 그 사이 되돌리기됨
-  const lines = out.split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, ''));
-  const codes = lines.filter(l => /^(L|P|N|F|FR|NR|NC|FS|SC|TM|PG|SS|ME|DICT):/.test(l));
+  const n = applyDataOut(out);
+  if (n) { toast(`📚 데이터 AI: DB ${n}건 갱신`); autosave(); }
+  await rippleCheck(turn);
+  if ((G.chronicle || '').length > 700) await compressChronicle();
+}
+
+function applyDataOut(out) {
+  const lines = String(out || '').split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, ''));
+  const codes = lines.filter(l => /^(L|P|N|F|FR|NR|NC|FS|SC|PL|TM|PG|SS|ME|DICT):/.test(l));
   codes.forEach(applyCode);
   const hs = lines.filter(l => /^H:/.test(l)).map(l => l.slice(2).trim()).filter(Boolean);
-  if (hs.length) { G.ledger = [...(G.ledger || []), ...hs]; codes.push(...hs); }
-  if (codes.length) { toast(`📚 데이터 AI: DB ${codes.length}건 갱신`); autosave(); }
-  if ((G.chronicle || '').length > 700) await compressChronicle();
+  if (hs.length) G.ledger = [...(G.ledger || []), ...hs];
+  return codes.length + hs.length;
+}
+
+/* ---------- 연쇄 반영: 예정 서사가 무너지면 즉시 여파를 코드화 + AI 전체 플롯 재설계 ---------- */
+async function rippleCheck(turn) {
+  const broke = DICT.ripple();
+  if (!broke.length) return;
+  const ncN = {};
+  const db = [...G.db].reverse().filter(r => r[0] !== 'NC' || (ncN[r[1]] = (ncN[r[1]] || 0) + 1) <= 1).reverse().map(r => r.join(':')).join('\n');
+  try {
+    const out = await callOR([
+      { role: 'system', content: DATA_SYS },
+      { role: 'user', content: `[연쇄 반영 요청]\n주인공의 행동으로 아래 예정 서사가 성립 불가능해졌다(BROKEN).\n${broke.map(r => r.join(':') + '  = ' + DICT.decode(r)).join('\n')}\n\n이 붕괴의 여파를 코드로 모두 기록하라: 영향받는 인물의 N/NC(감정·호감·목표·신분·주인공을 보는 시선), 관련 세력 F/FR, 그 자리를 채울 대체 서사 PL(새 ID, WAIT), 필요하면 PG와 H 1줄. 결말 플롯은 유지.\n[결말 플롯] ${G.plot?.ending || '(없음)'}\n[AI 전체 플롯]\n${G.plot?.ai || '(없음)'}\n[다음 신규 ID] ${DICT.nextIds()}\n[현재 DB]\n${db}` }
+    ], { stream: false, max: 900, model: CFG.dataModel });
+    if (G.turn < turn) return;
+    applyDataOut(out); renderHUD(); autosave();
+  } catch (e) { toast('⚠ 연쇄 반영 실패: ' + e.message); }
+  // 작가가 직접 고친 플롯이 아니면 현재 상황 기준으로 전체 플롯 재설계
+  if (G.plot?.aiAuto && typeof makePlot === 'function') makePlot(broke.map(r => r[2]).join(' / '));
 }
 
 async function compressChronicle() {

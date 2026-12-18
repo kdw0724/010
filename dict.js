@@ -35,8 +35,8 @@ const DICT = (() => {
     PLANT: '심음', HINT: '암시 중', REVEAL: '회수됨',
     BLD: '출혈', PSN: '중독', STN: '기절', FRC: '골절', FEAR: '공포', CNF: '혼란', BRN: '화상'
   };
-  const LABEL = { L: '장소', P: '사건', N: '인물', F: '세력', FR: '세력관계', NR: '인물관계', NC: '인물변화', FS: '복선', SC: '비밀', TM: '시간', PG: '플롯진행', SS: '현재장면', ME: '주인공' };
-  const ORDER = ['TM', 'PG', 'SS', 'ME', 'L', 'F', 'FR', 'N', 'NR', 'NC', 'P', 'FS', 'SC'];
+  const LABEL = { L: '장소', P: '사건', N: '인물', F: '세력', FR: '세력관계', NR: '인물관계', NC: '인물변화', FS: '복선', SC: '비밀', PL: '예정서사', TM: '시간', PG: '플롯진행', SS: '현재장면', ME: '주인공' };
+  const ORDER = ['TM', 'PG', 'SS', 'ME', 'L', 'F', 'FR', 'N', 'NR', 'NC', 'P', 'PL', 'FS', 'SC'];
   const get = c => (G.dict && G.dict[c]) || BASE[c] || c;
   const dw = c => String(c || '').split('_').map(get).join(' ');
   const nm = (k, id) => G.db.find(r => r[0] === k && r[1] === id)?.[2] || (id === 'me' ? '주인공' : id);
@@ -60,6 +60,9 @@ const DICT = (() => {
       case 'NC': return `${nm('N', a)} 변화(${b}일차): ${x[0] || ''} ${x[1] || ''}${x[2] ? ' ← ' + nm('P', x[2]) : ''}`;
       case 'FS': return `복선 ${b} [${get(x[0])}]${x[1] ? ' 관련 ' + x[1] : ''}`;
       case 'SC': return `비밀 ${b}${x[0] ? ' — 아는 자: ' + ppl(x[0]) : ''}`;
+      case 'PL': return x[2] === 'BROKEN'
+        ? `[무산된 예정 서사] ${b} — 주인공의 행동으로 성립 불가(조건: ${depName(x[0])}). 영향받는 ${ppl(x[1]) || '주변 인물'}에게 그 여파를 자연스럽게 드러낼 것`
+        : `예정 서사 ${b} [${{ WAIT: '대기', ALT: '대체됨', DONE: '실현' }[x[2]] || x[2] || '대기'}]${x[0] ? ' · 조건 ' + depName(x[0]) : ''}${x[1] ? ' · 영향 ' + ppl(x[1]) : ''}`;
       case 'TM': return `시간: ${a}일차 ${dw(b)}`;
       case 'PG': return `플롯 진행: ${a}/5단계 ${b || 0}%${x[0] ? ' · 다음 목표: ' + x.join(':') : ''}`;
       case 'SS': return `현재 장면: ${r.slice(1).join(':')}`;
@@ -86,6 +89,7 @@ const DICT = (() => {
         case 'FR': return facs.has(r[1]) || facs.has(r[2]);
         case 'NR': return who.has(r[1]) && who.has(r[2]);
         case 'FS': return r[3] !== 'REVEAL';
+        case 'PL': return ['WAIT', 'BROKEN', ''].includes(r[5] || '');
         default: return false;
       }
     });
@@ -104,14 +108,32 @@ const DICT = (() => {
   const RES = { v: '승리', d: '패배', k: '살해', s: '구출', c: '완료', f: '실패', r: '도주', t: '합의', b: '배신' };
   const NATTR = { h: '호감', e: '감정', r: '관계', t: '트라우마', l: '신뢰' };
   const FREL = { a: '동맹', w: '전쟁', t: '교역', v: '종속', r: '경쟁', n: '중립', h: '비밀협력', c: '휴전' };
-  const TOK = /D(\d+)([aden])?|@(L\d+)|([+\-x])(N\d+)|E(\d+)(?:!([a-z]))?|(N\d+)([hertl])([+\-]?\d+)|(F\d+)~(F\d+)([a-z])|(F\d+)p([+\-]\d+)|\$(I\d+)([+\-]\d+)|\?(S\d+)([hr])?|M([fk])([+\-]?\w+)|(P\d+)/g;
+  const TOK = /D(\d+)([aden])?|@(L\d+)|([+\-x])([NFP]\d+)|E(\d+)(?:!([a-z]))?|(N\d+)([hertl])([+\-]?\d+)|(F\d+)~(F\d+)([a-z])|(F\d+)p([+\-]\d+)|\$(I\d+)([+\-]\d+)|\?(S\d+)([hr])?|M([fk])([+\-]?\w+)|(P\d+)/g;
+  const depName = s => String(s || '').split('+').filter(Boolean).map(id => anyName(id)).join('·');
+
+  /* ---------- 연쇄 붕괴: 예정 서사(PL)의 조건 대상이 사라지면 BROKEN ---------- */
+  function gone() {
+    const g = new Set();
+    G.db.forEach(r => { if (r[0] === 'N' && r[3] === '0') g.add(r[1]); if (r[0] === 'F' && /DST|궤멸/.test(r[5] || '')) g.add(r[1]); if (r[0] === 'P' && ['ST_IGN', 'ST_ALT'].includes(r[4])) g.add(r[1]); });
+    (G.ledger || []).forEach(h => String(h).replace(/x([NFP]\d+)/g, (_, id) => g.add(id)));
+    return g;
+  }
+  function ripple() {
+    const g = gone(), broke = [];
+    G.db.forEach(r => {
+      if (r[0] !== 'PL' || !['WAIT', ''].includes(r[5] || '')) return;
+      const deps = String(r[3] || '').split('+').filter(Boolean);
+      if (deps.some(d => g.has(d))) { r[5] = 'BROKEN'; broke.push(r); }
+    });
+    return broke;
+  }
   const anyName = id => { const r = G.db.find(x => x[1] === id); return r ? (r[2] || id) : id; };
   function decodeH(code) {
     const out = [];
     String(code).replace(TOK, (m, d, td, l, sg, sn, et, er, an, aa, av, f1, f2, fr, fp, fpv, it, iq, fs, fst, mk, mv, pr) => {
       if (d) out.push(`${d}일차${td ? ' ' + TOD[td] : ''}`);
       else if (l) out.push(anyName(l));
-      else if (sg) out.push(`${anyName(sn)} ${{ '+': '등장', '-': '떠남', x: '사망' }[sg]}`);
+      else if (sg) out.push(`${anyName(sn)} ${{ '+': '등장', '-': '떠남', x: sn[0] === 'N' ? '사망' : sn[0] === 'F' ? '궤멸' : '무산' }[sg]}`);
       else if (et) out.push(`${get('EVT' + et.padStart(2, '0'))}${er ? '→' + (RES[er] || er) : ''}`);
       else if (an) {
         const v = aa === 'e' ? get('EMO' + av.replace(/\D/g, '').padStart(2, '0')) : aa === 'r' ? get('R' + av.replace(/\D/g, '').padStart(2, '0')) : aa === 't' ? get('T' + av.replace(/\D/g, '').padStart(2, '0')) : av;
@@ -144,13 +166,15 @@ const DICT = (() => {
   function gc() {
     const recent = G.log.slice(-30).join(' ');
     const out = [], ncKeep = {};
+    G.db.forEach(r => { if (r[0] === 'PL' && ['DONE', 'ALT'].includes(r[5])) r._old = (r._old || 0) + 1; });
     [...G.db].reverse().forEach(r => { if (r[0] === 'NC') ncKeep[r[1]] = (ncKeep[r[1]] || 0) + 1, r._n = ncKeep[r[1]]; });
     G.db = G.db.filter(r => {
       const done = (r[0] === 'P' && ['ST_CMP', 'ST_IGN'].includes(r[4]) && !recent.includes(r[2]))
         || (r[0] === 'N' && r[3] === '0' && ['R00', 'R01', ''].includes(r[7] || '') && !recent.includes(r[2]))
         || (r[0] === 'FS' && r[3] === 'REVEAL')
+        || (r[0] === 'PL' && ['DONE', 'ALT'].includes(r[5]) && r._old)
         || (r[0] === 'NC' && r._n > 3);
-      delete r._n;
+      delete r._n; if (done) delete r._old;
       if (done) out.push(decode(r));
       return !done;
     });
@@ -160,5 +184,5 @@ const DICT = (() => {
     return out.length;
   }
 
-  return { BASE, LABEL, ORDER, get, key, decode, decodeH, nextIds, filter, context, gc };
+  return { BASE, LABEL, ORDER, get, key, decode, decodeH, nextIds, filter, context, gc, ripple };
 })();
