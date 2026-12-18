@@ -380,3 +380,5 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 /* 어디서든 보이는 설정 버튼 (메뉴 버튼 왼쪽 / 시작 화면 오른쪽 위) */
 .cfgbtn { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 56px; z-index: 31; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: rgba(8, 30, 70, .45); border: 1px solid var(--line-dim); color: #a9dcff; opacity: .6; }
 #start > .cfgbtn { right: 12px; opacity: .9; }
+
+#start > .verbtn.vtop { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 12px; padding: 6px 12px; border-radius: 999px; background: rgba(8, 30, 70, .45); border: 1px solid var(--line-dim); color: #a9dcff; font-size: .8rem; }

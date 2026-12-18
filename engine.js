@@ -676,21 +676,25 @@ function leaveGame() {
   syncBack();
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
-let LOADED_VER = null;
-async function checkUpdate() {
+// 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
+const APP_VER = '3.9';
+document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
+async function checkUpdate(manual) {
   try {
     const v = String((await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version);
-    if (LOADED_VER == null) LOADED_VER = v;
-    $('upd').hidden = v === LOADED_VER;
-    if (v !== LOADED_VER) $('upd').textContent = `🔄 새 버전 v${v} 업데이트`;
-  } catch {}
+    $('upd').hidden = v === APP_VER;
+    if (v !== APP_VER) $('upd').textContent = `🔄 새 버전 v${v} 업데이트`;
+    if (manual) { if (v !== APP_VER) doUpdate(); else toast(`최신 버전입니다 (v${APP_VER})`); }
+  } catch { if (manual) toast('업데이트를 확인할 수 없습니다 (인터넷 연결 확인)'); }
 }
-$('upd').addEventListener('click', async () => {
+document.querySelectorAll('.verbtn').forEach(b => b.addEventListener('click', () => { SFX.click(); checkUpdate(true); }));
+$('upd').addEventListener('click', () => doUpdate());
+async function doUpdate() {
   try { if (typeof autosave === 'function' && G.genre) autosave(); } catch {}
   try { window.Android?.clearCache(); } catch {}
   try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
   location.reload();
-});
+}
 checkUpdate(); setInterval(checkUpdate, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
