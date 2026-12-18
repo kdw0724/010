@@ -652,7 +652,7 @@ function renderScene() {
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
     if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
-    const [hm, wm] = SIZE[o.icon] || SIZE.unknown, zc = Math.max(z, 1.3);
+    const [hm, wm] = SIZE[o.icon] || G.silSize[o.icon] || SIZE.unknown, zc = Math.max(z, 1.3);
     const hp = Math.max(8, hm * F / zc), wp = STRETCH.has(o.icon) ? Math.max(6, wm * FX / zc * .9) : hp, base = horizon + eye * F / zc;
     if (!d) { d = document.createElement('div'); d.dataset.id = o.id; el.append(d); }
     const p = polar(o), known = o.label && o.label !== '??';
@@ -761,6 +761,7 @@ document.querySelectorAll('symbol[id^="s-"]').forEach(sym => {
 /* ---------- 미연시식 클로즈업: 곁에 와서 대화하는 인물을 상반신으로 크게 ----------
    일러스트가 있으면(G.portraits[이름]) 그림, 없으면 실루엣 상반신 */
 let FACE = null;
+G.silSize = LS.get('silSize', {}); // AI가 새로 그린 대상의 실제 크기(곰은 크게, 쥐는 작게)
 G.portraits = LS.get('portraits', {});
 function faceOn(id) {
   const o = (G.scene || []).find(x => x.id === id); if (!o) return;
@@ -929,7 +930,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.1';
+const APP_VER = '5.2';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {

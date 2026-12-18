@@ -414,3 +414,11 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 #portrait .pt-fig img { object-fit: contain; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
 #portrait .pt-name { position: absolute; left: 14px; bottom: 6px; padding: 2px 12px; border-radius: 999px; font-size: .78rem; color: #dff6ff; background: rgba(8, 40, 90, .75); border: 1px solid var(--line-dim); }
 #scene.focus { filter: blur(2px) brightness(.45); transition: filter .4s; }
+
+/* 단순화: 실루엣은 빛·번짐 없이 평평한 단색 (보조 표시용) */
+#scene .sil:not(.obj) svg { fill: #8fa9bf !important; color: #0b1622 !important; filter: none !important; }
+#scene .sil.hostile:not(.obj) svg { fill: #d0687a !important; color: #1a0508 !important; }
+#scene .sil .sh { background: radial-gradient(closest-side, rgba(0, 0, 0, .5), transparent) !important; }
+#portrait .pt-fig svg { fill: #8fa9bf !important; color: #0b1622 !important; filter: none !important; }
+#portrait.hostile .pt-fig svg { fill: #d0687a !important; color: #1a0508 !important; }
+#scene .sil.hostile.near svg { animation: none; }

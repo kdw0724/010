@@ -237,11 +237,13 @@ window.AI = {
     makeSil.pending.add(icon);
     try {
       const out = await callOR([
-        { role: 'system', content: '너는 아이콘 디자이너다. 요청한 대상의 단순한 채움형 실루엣을 viewBox 0 0 24 24 기준 SVG path의 d 값 하나로만 출력하라. 측면 또는 정면, 형태가 한눈에 알아보이게, 400자 이내. 태그·따옴표·설명 없이 d 값만.' },
+        { role: 'system', content: '너는 아이콘 디자이너다. 요청한 대상의 단순한 채움형 실루엣을 만든다. 첫 줄: 실제 크기 "높이m 너비m"(예: 1.5 2.2). 둘째 줄: viewBox 0 0 24 24 기준 SVG path의 d 값 하나(측면 또는 정면, 바닥에 닿게, 한눈에 알아보이게, 400자 이내). 태그·따옴표·설명 금지.' },
         { role: 'user', content: `${icon} (${label || ''})` }
       ], { stream: false, max: 300, model: CFG.dataModel });
+      const sz = String(out).match(/^\s*([\d.]+)\s*m?\s+([\d.]+)/);
+      if (sz) { G.silSize[icon] = [Math.min(30, +sz[1]), Math.min(30, +sz[2])]; LS.set('silSize', G.silSize); }
       const m = out.match(/d\s*=\s*["']([^"']+)["']/);
-      const d = (m ? m[1] : out).replace(/[`"']/g, '').trim();
+      const d = (m ? m[1] : String(out).split('\n').find(l => /^\s*[Mm]/.test(l)) || out).replace(/[`"']/g, '').trim();
       if (/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+$/.test(d) && d.length < 1500) {
         G.silLib[icon] = d; LS.set('sils', G.silLib); injectSil(icon, d); renderScene();
       }
