@@ -183,7 +183,7 @@ const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
 function parse(raw) {
   const items = [];
   const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
-  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn|look|face)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn|look|face|wait)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
   let last = 0, m;
   while ((m = re.exec(s))) {
     pushText(s.slice(last, m.index));
@@ -198,6 +198,7 @@ function parse(raw) {
     else if (tag === 'move') items.push({ t: 'move', a });
     else if (tag === 'turn') items.push({ t: 'turn', dir: a.dir || body });
     else if (tag === 'look') items.push({ t: 'look', id: a.at || body });
+    else if (tag === 'wait') items.push({ t: 'wait' });
     else if (tag === 'face') items.push({ t: 'face', id: a.id || body, emo: a.emo, off: a.off === '1' });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
@@ -254,7 +255,7 @@ function addSay(it) {
 function updateTap() {
   const t = $('tap');
   t.classList.toggle('loading', G.loading);
-  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
+  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.waiting ? '✎ 당신의 차례 — 직접 행동을 입력하세요' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
 
@@ -287,6 +288,12 @@ async function show(it) {
   if (it.t === 'line') { const p = addLine(it.text); if (it.tone) p.classList.add('tone-' + it.tone); }
   else if (it.t === 'say') addSay(it);
   else if (it.t === 'choices') renderChoices(it.opts);
+  else if (it.t === 'wait') { // 열린 상황: 다음 행동은 유저가 직접 (퍼즐·추리·중요한 결정)
+    G.waiting = true; G.queue.length = 0; clearChoices();
+    const s = document.createElement('button'); s.className = 'hbtn choice stay'; s.textContent = '… 가만히';
+    s.onclick = () => { SFX.click(); send('아무것도 하지 않고 가만히 상황을 지켜본다', 'stay'); };
+    $('choices').append(s); $('act').placeholder = '어떻게 할까? 직접 행동·대사 입력'; updateTap();
+  }
   else if (it.t === 'popup') {
     // 시야를 가리는 창 대신: 경고는 몸의 감각(본문·시야 연출)으로 이미 전달되므로 생략, 나머지는 글 흐름 속 얇은 줄
     if (it.kind === 'warn') { step(); return; }
@@ -339,7 +346,7 @@ function makeCtx(o) {
   };
 }
 function maybePrefetch() {
-  if (PF.p || G.loading || G.busy || !G.genre || $('game').hidden) return;
+  if (G.waiting || PF.p || G.loading || G.busy || !G.genre || $('game').hidden) return;
   if (G.queue.some(i => i.t === 'popup' && i.opts.length > 1)) return;
   const future = G.queue.filter(i => ['line', 'say', 'burst', 'choices'].includes(i.t))
     .map(i => i.t === 'burst' ? i.lines.join(' ') : i.t === 'choices' ? '▶ ' + i.opts[0] : i.text);
@@ -354,6 +361,7 @@ function dropPrefetch() { PF.p = null; PF.tok++; }
 function send(text, kind = 'input') {
   text = String(text || '').trim();
   if (!text || G.loading || G.busy) return false;
+  G.waiting = false;
   window.AI?.snapshot?.(); dropPrefetch();
   G.queue.length = 0; clearChoices();
   const author = kind === 'input' && G.author;
@@ -952,7 +960,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.8';
+const APP_VER = '5.9';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1077,7 +1085,7 @@ const MOCK = {
 <t tone="shout">"60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."</t>
 <t tone="thought">침착해. 분명 나갈 방법이 있어.</t>
 <d>L:r01:지하 밀실:TER03:ATM02:NT_CL,P:p01:밀실 탈출:EVT05:ST_ACT:</d>
-<choices>책상 서랍을 뒤진다|철문을 살핀다|스피커를 조사한다</choices></timeline>`,
+<wait/></timeline>`,
     `<timeline>녹슨 서랍이 끼익 소리를 내며 열렸다.
 안에는 찢어진 사진 한 장과 작은 열쇠가 있었다.
 <d>I:CLU:찢어진 사진:+1:뒷면에 '4·1·7',I:KEY:작은 놋쇠 열쇠:+1:서랍용 자물쇠</d>
@@ -1116,7 +1124,7 @@ function mockTranslate(ko) {
 /* ---------- 시작/메뉴 ---------- */
 function startGame(g) {
   SFX.unlock();
-  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], ledger: [], met: {}, curLoc: null, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
+  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], ledger: [], met: {}, waiting: false, curLoc: null, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
   enterGame();
   if (typeof CFG !== 'undefined' && !CFG.key) addLine('체험용 예시 이야기입니다 · ⚙ 설정에 OpenRouter 키를 넣으면 AI가 직접 씁니다', 'sys');
   renderHUD();
@@ -1150,30 +1158,9 @@ document.querySelectorAll('.genre').forEach(b => b.addEventListener('click', () 
 }));
 $('btnStart').onclick = () => { SFX.ding(); startGame(selGenre); };
 
-/* 시야 속 사물·인물을 누르면 행동 메뉴 (살펴본다·다가간다·말을 건다) — 소설을 보기만 하지 않고 직접 조사 */
-function hitScene(x, y) {
-  for (const e of document.elementsFromPoint(x, y)) {
-    const t = e.closest?.('#scene [data-id]'); if (t) return t.dataset.id;
-  }
-  return null;
-}
-// 받침에 따라 을/를 (책상을, 문을, 의자를)
-const eul = w => { const c = String(w).charCodeAt(String(w).length - 1); return w + (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'); };
-function objMenu(id, x, y) {
-  const o = (G.scene || []).find(q => q.id === id); if (!o) return;
-  const name = o.label && o.label !== '??' ? o.label : (o.obj ? '그것' : '저 사람');
-  const acts = o.obj ? [['🔍 살펴본다', `${eul(name)} 자세히 살펴본다`], ['✋ 만져본다', `${eul(name)} 손으로 만져 본다`], ['🚶 다가간다', `${name} 쪽으로 다가간다`]]
-    : [['💬 말을 건다', `${name}에게 말을 건다`], ['👀 살펴본다', `${eul(name)} 유심히 살펴본다`], ['🚶 다가간다', `${name} 쪽으로 다가간다`]];
-  let m = $('objMenu'); if (!m) { m = document.createElement('div'); m.id = 'objMenu'; document.body.append(m); }
-  m.innerHTML = `<b>${esc(name)}</b>` + acts.map(([t, a]) => `<button class="hbtn" data-a="${esc(a)}">${t}</button>`).join('');
-  m.style.left = Math.min(innerWidth - 170, Math.max(8, x - 80)) + 'px'; m.style.top = Math.min(innerHeight - 190, y + 8) + 'px'; m.hidden = false;
-  m.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; e.stopPropagation(); m.hidden = true; SFX.click(); send(b.dataset.a); };
-}
-document.addEventListener('click', e => { const m = $('objMenu'); if (m && !m.hidden && !m.contains(e.target)) m.hidden = true; }, true);
 $('story').addEventListener('click', e => {
   if (G.busy || G.loading || G.popup) return;
-  const hid = hitScene(e.clientX, e.clientY);
-  if (hid) { SFX.click(); objMenu(hid, e.clientX, e.clientY); return; }
+  if (G.waiting) { $('act').focus(); return; } // 유저가 직접 판단할 차례: 글을 대신 진행하지 않음
   const gate = $('choices').querySelector('.gate');
   if (gate) { gate.classList.remove('nudge'); void gate.offsetWidth; gate.classList.add('nudge'); return; }
   SFX.click(); step();
