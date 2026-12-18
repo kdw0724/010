@@ -25,6 +25,8 @@
   <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
   <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9l5 6M21 9l-5 6"/></symbol>
   <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-2.5-6.5z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></symbol>
   <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol>
@@ -45,6 +47,7 @@
     <select id="lang"><option value="en">영어</option><option value="ja">일본어</option></select>
   </label>
   <button id="btnStart" class="hbtn big">시작하기</button>
+  <button data-act="api" class="hbtn">⚙ 설정 · ☁ 불러오기</button>
 </section>
 
 <!-- 게임 화면 -->
@@ -60,6 +63,9 @@
       <button data-panel="inv"><svg class="ic"><use href="#i-bag"/></svg><span>인벤토리</span></button>
       <button data-panel="law"><svg class="ic"><use href="#i-globe"/></svg><span>상식개변</span></button>
       <button data-panel="note"><svg class="ic"><use href="#i-pen"/></svg><span>작가노트</span></button>
+      <button data-act="undo"><svg class="ic"><use href="#i-undo"/></svg><span>되돌리기</span></button>
+      <button data-act="export"><svg class="ic"><use href="#i-doc"/></svg><span>원고</span></button>
+      <button data-act="api"><svg class="ic"><use href="#i-gear"/></svg><span>설정</span></button>
       <button id="btnMute" aria-label="음소거"><svg class="ic"><use href="#i-sound"/></svg><span>소리</span></button>
       <button id="btnMenu" aria-label="메뉴"><svg class="ic"><use href="#i-menu"/></svg><span>메뉴</span></button>
     </nav>
@@ -106,6 +112,8 @@
 <div id="flash"></div>
 <div id="toast"></div>
 
+<script src="dict.js"></script>
 <script src="engine.js"></script>
+<script src="api.js"></script>
 </body>
 </html>

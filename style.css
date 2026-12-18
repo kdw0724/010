@@ -209,3 +209,10 @@ body.shake #game { animation: shake .42s cubic-bezier(.36, .07, .19, .97); }
 @media (prefers-reduced-motion: reduce) {
   .holo::before, .logo, #tap, .chip { animation: none; }
 }
+
+/* 설정 패널 */
+.cfg { display: grid; gap: 10px; }
+.cfg label { display: grid; gap: 4px; font-size: .8rem; color: var(--muted); }
+.cfg label.row { display: flex; align-items: center; gap: 8px; }
+.row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.list li .hbtn { padding: .3em .8em; font-size: .78rem; }

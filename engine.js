@@ -222,12 +222,13 @@ async function show(it) {
   updateTap();
 }
 
-function passTurn() { if (!G.loading) { clearChoices(); request({ kind: 'pass', action: null }); } }
+function passTurn() { if (!G.loading) { window.AI?.snapshot?.(); clearChoices(); request({ kind: 'pass', action: null }); } }
 
 /* ---------- 개입 (선택지/입력/작가/팝업) ---------- */
 function send(text, kind = 'input') {
   text = String(text || '').trim();
   if (!text || G.loading || G.busy) return false;
+  window.AI?.snapshot?.();
   const dropped = G.queue.filter(i => !['d', 'fx'].includes(i.t)).length;
   G.queue.length = 0; clearChoices();
   if (dropped) addLine(`— 미래 ${dropped}줄 폐기 · 타임라인 분기 —`, 'sys');
@@ -258,6 +259,7 @@ async function request(o) {
     if (!items.length) throw new Error('빈 응답');
     G.queue.push(...items);
     G.loading = false;
+    window.AI?.afterTurn?.();
     step();
   } catch (e) {
     G.loading = false;
@@ -360,6 +362,8 @@ const PANELS = {
     <p class="muted">활성 DB — 칸을 눌러 바로 수정. 코드: ${Object.entries(DB_LABEL).map(([k, v]) => k + '=' + v).join(' · ')}</p>
     ${G.db.length ? `<table class="tbl">${G.db.map((r, ri) => `<tr><td>${r[0]}</td>${r.slice(1).map((v, ci) => `<td><input data-r="${ri}" data-c="${ci + 1}" value="${esc(v)}"></td>`).join('')}</tr>`).join('')}</table>
       <h4>원본 코드</h4><div class="code">${G.db.map(r => esc(r.join(':'))).join('<br>')}</div>` : '<p class="muted">아직 기록 없음</p>'}
+    ${G.db.length && window.DICT ? `<h4>자동 해독 (AI에 주입되는 형태)</h4><ul class="list">${G.db.map(r => `<li>${esc(DICT.decode(r))}</li>`).join('')}</ul>` : ''}
+    ${G.chronicle ? `<h4>장기 연대기</h4><p class="muted">${esc(G.chronicle)}</p>` : ''}
     <h4>동적 사전 (DICT)</h4>${Object.keys(G.dict).length ? `<div class="code">${Object.entries(G.dict).map(([k, v]) => esc(k + ' = ' + v)).join('<br>')}</div>` : '<p class="muted">등록된 신규 코드 없음</p>'}`]
 };
 function openPanel(name) {
@@ -376,6 +380,7 @@ $('panBody').addEventListener('click', e => {
   if (d) { G.laws.splice(+d.dataset.del, 1); LS.set('laws', G.laws); openPanel('law'); }
 });
 $('panBody').addEventListener('submit', e => {
+  if (e.target.id !== 'lawForm') return;
   e.preventDefault();
   const v = $('lawIn').value.trim();
   if (v) { G.laws.push(v); LS.set('laws', G.laws); toast('세계 법칙 추가됨'); openPanel('law'); }
@@ -484,14 +489,18 @@ function mockTranslate(ko) {
 /* ---------- 시작/메뉴 ---------- */
 function startGame(g) {
   SFX.unlock();
-  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
-  $('start').hidden = true; $('game').hidden = false;
-  $('lines').innerHTML = ''; clearChoices();
-  $('btnBulk').hidden = g !== 'talk';
-  document.body.dataset.genre = g;
+  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
+  enterGame();
   addLine(`【${GENRES[g].name}】 본문을 터치해 한 줄씩 읽고, 언제든 행동을 입력해 개입하세요.`, 'sys');
   renderHUD();
   request({ kind: 'start', action: null });
+}
+
+function enterGame() {
+  $('start').hidden = true; $('game').hidden = false;
+  $('lines').innerHTML = ''; clearChoices(); closePanel();
+  $('btnBulk').hidden = G.genre !== 'talk';
+  document.body.dataset.genre = G.genre;
 }
 
 function setAuthor(on) {

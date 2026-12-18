@@ -1,0 +1,256 @@
+'use strict';
+/* api.js — OpenRouter 스트리밍 · 프롬프트 조립 · Neon(game_saves) 저장/불러오기 · Undo 스냅샷 · 원고 추출 */
+const CFG = Object.assign({ key: '', model: 'nousresearch/hermes-3-llama-3.1-70b', neon: '', slot: 'slot1', autosave: true }, LS.get('cfg', {}));
+const MODELS = ['nousresearch/hermes-3-llama-3.1-70b', 'mistralai/mistral-large-2411', 'anthropic/claude-haiku-5.5', 'google/gemini-3.8-flash'];
+const saveCfg = () => LS.set('cfg', CFG);
+const UNDO = [];
+
+/* ---------- 프롬프트 ---------- */
+const GENRE_RULE = {
+  vr: 'VR 판타지 게임 세계. 스탯/스킬/전투와 메인 플롯이 있다. 직업 선택·퀘스트·감정·피격 경고는 <popup_window>로만 보여준다.',
+  mystery: '미스터리 방탈출. 밀실 단서 조사, 함정 회피, 도구 조합으로 탈출해야 한다. 단서는 I:CLU, 도구는 I:TOL/KEY로 기록하고 시간 소모는 S:TIME으로 깎는다.',
+  talk: '외국인 실전 회화 스토리. 상대(NPC)의 모든 대사는 반드시 <say ko="한국어 번역" hint="핵심 표현 = 뜻">외국어 대사</say>로 출력한다. 서술은 한국어. 대화가 잘 통하면 S:AFF/S:FLU를 올린다.'
+};
+const LANG_NAME = { en: '영어', ja: '일본어' };
+
+function systemPrompt(ctx) {
+  const laws = ctx.laws.length ? ctx.laws.map(l => '- ' + l).join('\n') : '- (없음)';
+  return `[최상위 절대 법칙 — 세계의 상식]
+아래 규칙은 이유나 개연성을 따질 필요 없이 태초부터 존재한 100% 당연한 세계의 상식이다. 주인공 외 모든 NPC는 일절 의문이나 위화감 없이 이를 따르며 행동한다.
+${laws}
+
+[장르] ${GENRE_RULE[ctx.genre]}${ctx.genre === 'talk' ? ` 외국어: ${LANG_NAME[ctx.lang] || ctx.lang}.` : ''}
+
+[출력 형식 — 반드시 지킬 것]
+<timeline> 안에 다음 5~8개의 문장/대사 단위를 한 줄에 하나씩 출력한다.
+- 일반 문장: 그냥 한 줄. NPC 대사는 "큰따옴표".
+- <burst>a|b|c</burst>: 주인공이 반응할 틈 없는 찰나의 연속 사건(기습, 스탯 부족). 결과는 즉시 확정.
+- <popup_window title="제목" kind="info|select|warn|quest">설명|[선택지1]|[선택지2]</popup_window>: 시스템 창. 창 등장은 본문에 절대 묘사하지 말고, 창이 뜨기 직전 문장에서 끊는다.
+- <choices>a|b|c</choices>: 행동이 필요한 순간 메인 플롯/단서/회화 목표에 유의미한 정석 선택지 2~4개. 타임라인 마지막에 둔다.
+- <fx type="hit|slash|arrow|magic|heal"/>: 화면 이펙트.
+- <d>코드,코드</d>: 모든 데이터 변화는 초압축 코드로만 기록한다.
+  S:스탯:증감(HP/MP/WILL/STR/AGI/SEN/TIME/AFF/FLU) · B:상태이상코드:1(해제 0)
+  I:카테고리(SWD/ARM/POT/KEY/TOL/CLU/ETC):이름:증감:옵션 · K:스킬명:등급:효과
+  L:ID:장소명:TER01~05:ATM01~04:DY/NT_CL/RN · P:ID:사건명:EVT01~10:ST_PEN/ACT/CMP/IGN/ALT:RES_VIC/DEF/KIL/SAV
+  N:ID:이름:생존1/0:MBTI:에니어-T01~20:ENV01~15:R00~15 · F:ID:세력명:FAC01~05:평판-100~100:ATT_NEU/ALY/WNT
+  사전에 없는 새 트라우마/환경/사건유형/상태이상이 생기면 DICT:새코드:뜻 을 함께 출력한다.
+
+[서술 규칙]
+1. 본문에는 현실 감각, NPC 대사, 물리적 사건만 쓴다. 능력치·스킬 효과·아이템 옵션·데미지 수치·"푸른 창이 떠올랐다" 같은 창 묘사는 절대 쓰지 않는다.
+2. 유저 입력은 주인공의 '의도적 시도'일 뿐이다. 주인공의 다음 의도적 행동이나 대사를 절대 대신 지어내지 않는다.
+3. 단, 부상/상태이상으로 인한 현실적 결과와 비자발적 신체 반응(다리 풀림, 고꾸라짐, "윽!", "악!" 같은 신음)은 현실적으로 묘사한다.
+4. 판정은 현재 스탯·부상 상태를 냉정하게 반영한다.
+
+[현재 상태]
+스탯: ${Object.entries(ctx.stats).map(([k, v]) => k + ' ' + v).join(', ')}
+상태이상: ${Object.keys(ctx.buffs).map(c => DICT.get(c)).join(', ') || '없음'}
+소지품: ${G.inv.map(i => `${i.name}×${i.qty}`).join(', ') || '없음'} / 스킬: ${G.skills.map(s => s.name).join(', ') || '없음'} / 단서: ${G.clues.map(c => c.name).join(', ') || '없음'}
+
+[활성 DB — 자동 해독]
+${DICT.context()}
+${G.chronicle ? `\n[장기 연대기 요약]\n${G.chronicle}\n` : ''}`;
+}
+
+function userPrompt(ctx) {
+  const lines = [`[직전까지 확정된 과거]\n${ctx.recent.join('\n') || '(시작)'}`];
+  if (ctx.hudPeek) lines.push('[플래그] 주인공이 방금 상태창을 확인하고 손짓으로 닫았다. 잠깐의 시간이 흘렀다는 뉘앙스만 짧게 반영.');
+  if (ctx.kind === 'start') lines.push('[지시] 이야기의 첫 장면을 시작하라.');
+  else if (ctx.kind === 'pass') lines.push('[행동] (무행동 패스) 주인공은 가만히 상황을 지켜본다. 세계의 시간이 계속 흐른다.');
+  else if (ctx.author) lines.push(`[⚡ 작가 개입] "${ctx.action}"\n구체적인 결과까지 명시됐다면 그 결과를 그대로 성립시킨다. 과정만 적혀 있다면 현실 물리 법칙대로 판정한다. 성립 직후부터는 다시 냉혹한 세계 법칙과 플롯 재편이 작동한다.`);
+  else {
+    const src = ctx.kind === 'choice' ? '선택지(뭉탱이 행동) — 현재 스탯과 부상에 맞춰 구체적 동작과 결과를 자연스럽게 묘사' : ctx.kind === 'popup' ? '시스템 창 선택' : '직접 입력';
+    lines.push(`[행동 — ${src}] "${ctx.action}"`);
+    if (ctx.judge === 'HIGH') lines.push('[판정 보정] WILL 높음: 극한 집중. 불리한 상황도 기발한 임기응변으로 돌파하는 후한 판정.');
+    if (ctx.judge === 'LOW') lines.push('[판정 보정] WILL 낮음: 보정 감소, 고전한다.');
+  }
+  lines.push('위 행동 직후 시간대부터 <timeline>을 출력하라.');
+  return lines.join('\n\n');
+}
+
+/* ---------- OpenRouter ---------- */
+async function callOR(messages, { stream = true, max = 900, onChunk } = {}) {
+  if (!CFG.key) throw new Error('OpenRouter API 키가 없습니다 (⚙ 설정)');
+  const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + CFG.key, 'Content-Type': 'application/json', 'X-Title': 'HoloStory' },
+    body: JSON.stringify({ model: CFG.model, messages, stream, max_tokens: max, temperature: .85 })
+  });
+  if (!res.ok) {
+    let msg = res.status + '';
+    try { msg += ' ' + ((await res.json()).error?.message || ''); } catch {}
+    throw new Error('OpenRouter ' + msg);
+  }
+  if (!stream) return (await res.json()).choices?.[0]?.message?.content || '';
+  const rd = res.body.getReader(), dec = new TextDecoder();
+  let buf = '', out = '';
+  for (;;) {
+    const { value, done } = await rd.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const parts = buf.split('\n'); buf = parts.pop();
+    for (const l of parts) {
+      const t = l.trim();
+      if (!t.startsWith('data:')) continue;
+      const data = t.slice(5).trim();
+      if (data === '[DONE]') continue;
+      try { const j = JSON.parse(data); if (j.error) throw new Error(j.error.message); out += j.choices?.[0]?.delta?.content || ''; onChunk?.(out); } catch (e) { if (e.message && !/JSON/.test(e.message)) throw e; }
+    }
+  }
+  return out;
+}
+
+/* ---------- Neon (SQL over HTTP) ---------- */
+async function neon(query, params = []) {
+  if (!CFG.neon) throw new Error('Neon 연결 문자열이 없습니다');
+  const u = new URL(CFG.neon.replace(/^postgres(ql)?:/, 'https:'));
+  const res = await fetch(`https://${u.hostname.replace(/^[^.]+\./, 'api.')}/sql`, {
+    method: 'POST',
+    headers: { 'Neon-Connection-String': CFG.neon, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, params })
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error('Neon ' + (j.message || res.status));
+  return j.rows || [];
+}
+const pj = v => (typeof v === 'string' ? JSON.parse(v) : v);
+let tableReady = false;
+async function ensureTable() {
+  if (tableReady) return;
+  await neon(`CREATE TABLE IF NOT EXISTS game_saves (id SERIAL PRIMARY KEY, slot_name TEXT UNIQUE NOT NULL, genre TEXT, compressed_state JSONB, narrative_log JSONB, updated_at TIMESTAMPTZ DEFAULT now())`);
+  tableReady = true;
+}
+function packState() {
+  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws };
+}
+async function saveNeon(silent) {
+  if (!G.genre || !G.log.length) return;
+  await ensureTable();
+  await neon(`INSERT INTO game_saves (slot_name, genre, compressed_state, narrative_log, updated_at) VALUES ($1,$2,$3::jsonb,$4::jsonb,now())
+    ON CONFLICT (slot_name) DO UPDATE SET genre=EXCLUDED.genre, compressed_state=EXCLUDED.compressed_state, narrative_log=EXCLUDED.narrative_log, updated_at=now()`,
+    [CFG.slot, G.genre, JSON.stringify(packState()), JSON.stringify(G.log)]);
+  if (!silent) toast(`☁ ${CFG.slot} 저장됨`);
+}
+async function loadNeon(slot) {
+  await ensureTable();
+  const [r] = await neon('SELECT genre, compressed_state, narrative_log FROM game_saves WHERE slot_name=$1', [slot]);
+  if (!r) throw new Error('세이브 없음: ' + slot);
+  const s = pj(r.compressed_state), log = pj(r.narrative_log) || [];
+  CFG.slot = slot; saveCfg();
+  Object.assign(G, { genre: r.genre, st: s.st, buffs: s.buffs, inv: s.inv, skills: s.skills, clues: s.clues, db: s.db, chronicle: s.chronicle, lang: s.lang || 'en', turn: s.turn || 0, queue: [], busy: false, loading: false, mockIdx: 0 });
+  if (s.laws?.length) { G.laws = s.laws; LS.set('laws', G.laws); }
+  enterGame();
+  log.forEach(t => addLine(t.startsWith('▶ ') ? t.slice(2) : t, t.startsWith('▶ ') ? 'act' : undefined));
+  addLine(`— ☁ ${slot} 불러옴 · 터치하면 이어서 진행 —`, 'sys');
+  UNDO.length = 0; renderHUD(); updateTap();
+}
+const listNeon = async () => { await ensureTable(); return neon('SELECT slot_name, genre, updated_at FROM game_saves ORDER BY updated_at DESC LIMIT 20'); };
+
+let saveTimer;
+function autosave() {
+  if (!CFG.neon || !CFG.autosave) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => saveNeon(true).catch(e => toast('⚠ ' + e.message)), 800);
+}
+
+/* ---------- Undo 스냅샷 ---------- */
+function snapshot() {
+  UNDO.push({
+    s: JSON.parse(JSON.stringify({ ...packState(), log: G.log, queue: G.queue, mockIdx: G.mockIdx })),
+    html: $('lines').innerHTML, choices: $('choices').innerHTML
+  });
+  if (UNDO.length > 30) UNDO.shift();
+}
+function undo() {
+  if (G.busy || G.loading) return toast('진행 중에는 되돌릴 수 없습니다');
+  const u = UNDO.pop();
+  if (!u) return toast('되돌릴 턴이 없습니다');
+  const { log, queue, mockIdx, laws, ...s } = u.s;
+  Object.assign(G, s, { log, queue, mockIdx });
+  $('lines').innerHTML = u.html;
+  $('lines').querySelectorAll('.ln.say').forEach(p => p.addEventListener('click', e => { e.stopPropagation(); const tr = p.querySelector('.tr'); tr.hidden = !tr.hidden; }));
+  $('choices').innerHTML = u.choices;
+  $('choices').querySelectorAll('button').forEach(b => { b.onclick = () => { SFX.click(); send(b.textContent, 'choice'); }; });
+  closePopup(); renderHUD(); updateTap(); scrollEnd();
+  FX.magic(); toast('↶ 직전 턴으로 복구');
+  autosave();
+}
+
+/* ---------- 원고 추출 ---------- */
+function exportTxt() {
+  const text = G.log.filter(t => !t.startsWith('▶ ')).join('\n');
+  if (!text) return toast('추출할 본문이 없습니다');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  a.download = `원고_${GENRES[G.genre].name}_${new Date().toISOString().slice(0, 10)}.txt`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('📄 원고 추출 완료');
+}
+
+/* ---------- 엔진 연결 ---------- */
+window.AI = {
+  async request(ctx) {
+    if (!CFG.key) { toast('API 키 없음 → 더미 진행 (⚙ 설정)'); return mockAI(ctx); }
+    const tap = $('tap');
+    return callOR([{ role: 'system', content: systemPrompt(ctx) }, { role: 'user', content: userPrompt(ctx) }],
+      { onChunk: s => { tap.textContent = `◌ 수신 중… ${s.length}자`; } });
+  },
+  async translate(ko, lang) {
+    if (!CFG.key) return mockTranslate(ko);
+    toast('변환 중…');
+    const ctx = G.log.slice(-6).join('\n');
+    const out = await callOR([
+      { role: 'system', content: `너는 회화 코치다. 유저의 한국어 의도를 현재 상황에 맞는 자연스러운 ${LANG_NAME[lang] || lang} 구어체 대사 한 줄로만 바꿔라. 설명·따옴표 없이 대사만 출력.` },
+      { role: 'user', content: `[상황]\n${ctx}\n\n[한국어 의도] ${ko}` }
+    ], { stream: false, max: 120 });
+    return out.trim().replace(/^["“]|["”]$/g, '');
+  },
+  snapshot,
+  afterTurn() {
+    const n = G.turn % 5 === 0 ? DICT.gc() : 0;
+    if (n) addLine(`— 연대기 정리: 종료 데이터 ${n}건 압축 —`, 'sys');
+    autosave();
+  }
+};
+
+/* ---------- 설정 패널 ---------- */
+PANELS.api = ['⚙ 설정 · 세이브', () => `
+  <form id="apiForm" class="cfg">
+    <label>OpenRouter API 키<input class="panel-input" name="key" type="password" value="${esc(CFG.key)}" placeholder="sk-or-..." autocomplete="off"></label>
+    <label>모델<input class="panel-input" name="model" list="models" value="${esc(CFG.model)}"></label>
+    <datalist id="models">${MODELS.map(m => `<option value="${m}">`).join('')}</datalist>
+    <label>Neon 연결 문자열<input class="panel-input" name="neon" type="password" value="${esc(CFG.neon)}" placeholder="postgresql://user:pass@ep-xxx.region.aws.neon.tech/neondb" autocomplete="off"></label>
+    <label>세이브 슬롯<input class="panel-input" name="slot" value="${esc(CFG.slot)}"></label>
+    <label class="row"><input type="checkbox" name="autosave" ${CFG.autosave ? 'checked' : ''}> 매 턴 자동 저장</label>
+    <button class="hbtn">설정 저장</button>
+  </form>
+  <h4>Neon 세이브</h4>
+  <div class="row-btns"><button class="hbtn" data-a="save">☁ 지금 저장</button><button class="hbtn" data-a="list">슬롯 목록</button></div>
+  <ul class="list" id="slotList"></ul>
+  <p class="muted">키와 연결 문자열은 이 기기 브라우저에만 저장됩니다.</p>`];
+
+$('panBody').addEventListener('submit', e => {
+  if (e.target.id !== 'apiForm') return;
+  e.preventDefault();
+  const f = new FormData(e.target);
+  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], neon: f.get('neon').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave') });
+  tableReady = false; saveCfg(); toast('설정 저장됨'); SFX.ding();
+});
+$('panBody').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]');
+  if (!b) return;
+  try {
+    if (b.dataset.a === 'save') { if (!G.genre || !G.log.length) return toast('저장할 진행이 없습니다'); await saveNeon(); }
+    if (b.dataset.a === 'list') {
+      const rows = await listNeon();
+      $('slotList').innerHTML = rows.length ? rows.map(r => `<li>${icon('scroll')}<b>${esc(r.slot_name)}</b><button class="hbtn" data-a="load" data-slot="${esc(r.slot_name)}">불러오기</button><small>${esc(GENRES[r.genre]?.name || r.genre)} · ${new Date(r.updated_at).toLocaleString()}</small></li>`).join('') : '<li>세이브 없음</li>';
+    }
+    if (b.dataset.a === 'load') { await loadNeon(b.dataset.slot); closePanel(); }
+  } catch (err) { toast('⚠ ' + err.message); }
+});
+
+document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+  SFX.click();
+  if (b.dataset.act === 'undo') undo();
+  if (b.dataset.act === 'export') exportTxt();
+  if (b.dataset.act === 'api') openPanel('api');
+}));
