@@ -42,7 +42,9 @@ const SFX = (() => {
     if (ac.state === 'suspended') ac.resume();
     return ac;
   };
+  let GAIN = 1; // 거리 감쇠용 전체 배율
   function tone(f, d, { type = 'sine', vol = .12, to, at = 0 } = {}) {
+    vol *= GAIN;
     if (G.muted) return;
     try {
       const c = ctx(), t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
@@ -53,6 +55,7 @@ const SFX = (() => {
     } catch {}
   }
   function noise(d, { vol = .2, freq = 800, q = 1, type = 'lowpass', at = 0 } = {}) {
+    vol *= GAIN;
     if (G.muted) return;
     try {
       const c = ctx(), t = c.currentTime + at, n = c.sampleRate * d | 0, b = c.createBuffer(1, n, c.sampleRate), ch = b.getChannelData(0);
@@ -72,6 +75,10 @@ const SFX = (() => {
     magic: () => [880, 1108.7, 1318.5, 1760].forEach((f, i) => tone(f, .4, { vol: .05, at: i * .07 })),
     drip: () => tone(1800 + Math.random() * 900, .12, { vol: .05, to: 700 }),
     heart: () => { tone(62, .14, { vol: .45, to: 40 }); tone(58, .14, { vol: .35, to: 38, at: .2 }); },
+    roar: () => { tone(90, 1.1, { type: 'sawtooth', vol: .25, to: 55 }); tone(135, .9, { type: 'sawtooth', vol: .12, to: 70, at: .05 }); noise(1, { vol: .25, freq: 300 }); },
+    clang: () => { tone(1567, .5, { type: 'triangle', vol: .12 }); tone(2350, .35, { vol: .06 }); noise(.08, { vol: .25, freq: 5000, type: 'highpass' }); },
+    boom: () => { tone(70, 1, { vol: .6, to: 30 }); noise(.9, { vol: .5, freq: 500 }); },
+    at(g, fn) { GAIN = g; try { fn(); } finally { GAIN = 1; } },
     unlock: () => { try { ctx(); } catch {} }
   };
 })();
@@ -119,15 +126,55 @@ const FX = (() => {
   const shake = () => { const b = document.body; b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 450); };
   const flash = color => { const f = $('flash'); f.style.background = color; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); };
 
-  return {
-    shake, flash,
+  /* 위치 이펙트: p = { x, y, s(크기 배율), g(소리 배율), loud, near } — 남이 맞거나 싸우는 곳에서 작게.
+     p가 없으면 주인공 자신에게 일어난 일(화면 전체) */
+  const local = {
+    hit: p => { SFX.at(p.g, SFX.thud); spray(p.x, p.y, 10 + 24 * p.s, '#ff4060', 2 + 4 * p.s, .15, 35); },
+    slash: p => { SFX.at(p.g, SFX.slash); const L = 60 * p.s + 14; trail(p.x - L, p.y - L * .7, p.x + L, p.y + L * .5, '#bfefff', 1.5 + 4 * p.s, 160, .75); spray(p.x, p.y, 6 + 14 * p.s, '#cdf3ff', 1 + 3 * p.s, 0, 25); },
+    clash: p => { SFX.at(p.g, SFX.clang); spray(p.x, p.y, 8 + 20 * p.s, '#ffe9a8', 2 + 4 * p.s, .05, 22); },
+    arrow: p => { SFX.at(p.g, SFX.whoosh); trail(p.fx ?? -30, p.fy ?? p.y - 20, p.x, p.y, '#ffd27a', 1.5 + 2 * p.s, 230, .35); },
+    magic: p => { SFX.at(p.g, SFX.magic); spray(p.x, p.y, 20 + 30 * p.s, '#8fb8ff', 1 + 2 * p.s, -.02, 60); },
+    heal: p => { SFX.at(p.g, SFX.magic); spray(p.x, p.y, 14 + 20 * p.s, '#6dffb0', 1 + 2 * p.s, -.03, 60); },
+    roar: p => { SFX.at(p.g, SFX.roar); if (p.loud || p.near) { shake(); vib([60, 40, 120]); } },
+    boom: p => { SFX.at(p.g, SFX.boom); flash(`rgba(255,180,90,${.15 + .3 * p.s})`); spray(p.x, p.y, 20 + 40 * p.s, '#ffb35a', 2 + 6 * p.s, .1, 50); if (p.loud || p.near) { shake(); vib(200); } }
+  };
+  function play(type, p) {
+    if (p && local[type]) return local[type](p);
+    if (p) { SFX.at(p.g, () => SFX[type]?.()); return; }
+    (self[type] || (() => SFX[type]?.()))();
+  }
+  const self = {
+    shake, flash, play,
+    clash() { SFX.clang(); flash('rgba(255,240,200,.2)'); spray(W / 2, H * .45, 30, '#ffe9a8', 6, .05, 30); },
+    roar() { SFX.roar(); shake(); vib([80, 40, 160]); },
+    boom() { SFX.boom(); shake(); vib(250); flash('rgba(255,170,80,.45)'); spray(W / 2, H * .5, 70, '#ffb35a', 8, .1, 60); },
     hit() { shake(); flash('radial-gradient(transparent 30%, rgba(255,20,50,.6))'); SFX.thud(); vib(120); spray(W / 2, H * .45, 40, '#ff4060', 6, .15, 45); },
     slash() { SFX.slash(); flash('rgba(200,240,255,.18)'); trail(W * .08, H * .22, W * .92, H * .66, '#bfefff', 6, 170, .75); setTimeout(() => trail(W * .88, H * .18, W * .15, H * .72, '#7fd8ff', 4, 150, .7), 110); spray(W / 2, H * .45, 26, '#cdf3ff', 5, 0, 35); },
     arrow() { SFX.whoosh(); trail(-30, H * .34, W + 30, H * .44, '#ffd27a', 3, 230, .35); },
     magic() { SFX.magic(); for (let i = 0; i < 60; i++) parts.push({ x: W / 2 + (Math.random() - .5) * W * .7, y: H * .72 + Math.random() * H * .22, vx: (Math.random() - .5) * .6, vy: -1 - Math.random() * 2.5, g: -.01, life: 80, max: 80, r: 1 + Math.random() * 3, color: Math.random() < .5 ? '#5ad1ff' : '#a98bff' }); kick(); },
     heal() { SFX.magic(); spray(W / 2, H * .5, 50, '#6dffb0', 3, -.03, 70); }
   };
+  return self;
 })();
+
+// <fx type at="대상id" from="대상id" loud="1"/> → 시야 속 그 대상 위치·거리에 맞춘 이펙트·소리
+function fxPoint(a) {
+  if (!a || (!a.at && !a.from)) return null;
+  const spot = id => {
+    const o = (G.scene || []).find(x => x.id === id); if (!o) return null;
+    const el = document.querySelector(`#scene [data-id="${CSS.escape(id)}"] svg`), d = polar(o).d;
+    const r = el && +el.closest('.sil').style.opacity > 0 ? el.getBoundingClientRect() : null;
+    return { d, x: r ? r.left + r.width / 2 : null, y: r ? r.top + r.height * .45 : null };
+  };
+  const at = a.at ? spot(a.at) : null, from = a.from ? spot(a.from) : null, loud = a.loud === '1';
+  if (a.from && !a.at) { // 그 대상이 주인공을 향해 (예: 궁수가 나에게 화살)
+    return from?.x != null ? { x: innerWidth / 2, y: innerHeight * .55, fx: from.x, fy: from.y, s: 1, g: 1, near: true } : null;
+  }
+  if (!at) return null;
+  const d = at.d, g = loud ? Math.max(.6, 1 / (1 + d / 10)) : 1 / (1 + d / 4);
+  // 시야 밖(등 뒤 등)이면 소리만
+  return { x: at.x ?? -999, y: at.y ?? -999, fx: from?.x, fy: from?.y, s: Math.max(.15, Math.min(1, 2.6 / d)), g, loud, near: d < 4 };
+}
 
 /* ---------- 파서 (XML 누락 Fallback 포함) ---------- */
 function attrs(s) { const o = {}; String(s || '').replace(/([\w-]+)\s*=\s*"([^"]*)"/g, (_, k, v) => { o[k] = v; }); return o; }
@@ -145,7 +192,7 @@ function parse(raw) {
     if (tag === 'burst') { const l = splitBar(body); if (l.length) items.push({ t: 'burst', lines: l }); }
     else if (tag === 'choices') { const o = splitBar(body); if (o.length) items.push({ t: 'choices', opts: o }); }
     else if (tag === 'd') { const c = body.split(/[,\n]/).map(x => x.trim()).filter(Boolean); if (c.length) items.push({ t: 'd', codes: c }); }
-    else if (tag === 'fx') items.push({ t: 'fx', type: a.type || body });
+    else if (tag === 'fx') items.push({ t: 'fx', type: a.type || body, a });
     else if (tag === 'say') items.push({ t: 'say', text: body, ko: a.ko, hint: a.hint });
     else if (tag === 'see') items.push({ t: 'see', a });
     else if (tag === 'move') items.push({ t: 'move', a });
@@ -212,7 +259,7 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 /* ---------- 큐 진행 ---------- */
 function instant(it) {
   if (it.t === 'd') { it.codes.forEach(applyCode); renderHUD(); return true; }
-  if (it.t === 'fx') { FX[it.type]?.(); return true; }
+  if (it.t === 'fx') { FX.play(it.type, fxPoint(it.a)); return true; }
   if (it.t === 'see') { seeObj(it.a); return true; }
   if (it.t === 'move') { moveMe(it.a); return true; }
   if (it.t === 'turn') { turnMe(it.dir); return true; }
@@ -730,7 +777,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.3';
+const APP_VER = '4.4';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -810,7 +857,7 @@ const MOCK = {
 "이방인께선 무기를 손에 쥐면 길이 열린다고 합니다. 억지로 권하진 않겠습니다만."
 <d>I:SWD:낡은 장검:0:</d>
 그때, 오른쪽 기둥 너머 2층 회랑에서 무언가 번뜩였다.
-<see id="ar" icon="person" label="??" dist="far" pos="r" hostile="1"/><fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"으아악!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
+<see id="ar" icon="person" label="??" dist="far" pos="r" hostile="1"/><fx type="arrow" from="ar"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"으아악!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
 <d>S:HP:-25,B:BLD:1,W:LLEG:2</d><view type="blood"/>뜨거운 것이 허벅지를 타고 흘러내렸다.
 머릿속이 하얘졌다. 숨이 제대로 쉬어지지 않았다.
 "습격이다! 이방인, 왼쪽 기둥 뒤로!"
@@ -826,7 +873,7 @@ const MOCK = {
 <view type="blood" off="1"/>쓰고 비린 맛에 헛구역질이 올라왔다.
 그런데 허벅지의 화끈거림이 거짓말처럼 조금 가라앉았다.</timeline>`,
     `<timeline>회랑 위에서 쇠붙이가 부딪히는 소리가 났다.
-<fx type="slash"/>신전 기사가 계단을 뛰어올라 궁수에게 검을 휘둘렀다.
+<fx type="slash" at="ar"/>신전 기사가 계단을 뛰어올라 궁수에게 검을 휘둘렀다.
 복면을 쓴 사내가 비명을 지르며 물러섰다.
 <d>S:WILL:+5,P:p01:신전 습격:EVT03:ST_ACT:,F:shd:그림자 길드:FAC04:-40:ATT_WNT</d>
 "쳇, 각성자였나."
