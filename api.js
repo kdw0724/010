@@ -30,7 +30,9 @@ ${laws}
 - <popup_window title="제목" kind="info|select|warn|quest">설명|[주인공이 고를 항목 1개]</popup_window>: 시스템 창. 버튼은 소설 흐름상 주인공이 고를 항목 하나만 둔다(정보창은 버튼 생략). 창 등장은 본문에 절대 묘사하지 말고, 창이 뜨기 직전 문장에서 끊는다.
 - <choices>행동 한 줄</choices>: 행동 승인 지점. 주인공이 의도적으로 행동하기 직전에 소설 흐름상 가장 자연스러운 행동 '하나'만 짧게 적고(예: 몸을 날려 화살을 피한다), 바로 다음 줄부터 그 행동의 실행과 결과를 이어서 쓴다. 타임라인당 1~3개. 절대 여러 개를 나열하지 않는다.
 - <fx type="hit|slash|arrow|magic|heal"/>: 화면 이펙트.
-- <see id="영문ID" icon="person|wolf|beast|bird|dragon|skull|slime|door|chest|fire|item" label="이름" dist="far|mid|near" hostile="1"/>: 주인공 시야에 대상이 들어오는 줄 앞에 둔다. 주인공이 정체를 모르면 label="??". 같은 id로 다시 쓰면 거리·이름이 갱신된다. 시야에서 사라지면 <gone id="영문ID"/>.
+- <see id="영문ID" icon="person|wolf|beast|bird|dragon|skull|slime|door|chest|fire|item" label="이름" dist="far|mid|near" hostile="1"/>: 주인공 시야에 대상이 들어오는 줄 앞에 둔다. 주인공이 정체를 모르면 label="??". 같은 id로 다시 쓰면 거리·이름이 갱신된다. 시야에서 사라지면 <gone id="영문ID"/>. 목록에 없는 대상은 icon에 영어 단어 하나(goblin, knight, cat 등)를 쓴다.
+- <view type="dizzy|blur|dark|tunnel|blood|underwater|night|rain|fog"/>: 주인공 시야 상태 연출. 상태가 끝나면 off="1"을 붙여 끈다. 일회성 연출은 type="shake|flash", 전부 해제는 type="clear". 감각을 묘사하는 문장 바로 앞에 둔다.
+- <t tone="shout|whisper|thought|shaky">문장</t>: 어조 연출(외침/속삭임/속마음/공포에 떨림). 필요한 줄에만 쓴다.
 - 부상: <d>W:HEAD|TORSO|LARM|RARM|LLEG|RLEG:0~3</d> (0 회복, 3 심각). 신체 표시 방식은 세계관에 맞게 <d>UI:VIT:bar|body|none</d> (게임 세계=bar, 현실적 세계=body).
 - <d>코드,코드</d>: 모든 데이터 변화는 초압축 코드로만 기록한다.
   S:스탯:증감(HP/MP/WILL/STR/AGI/SEN/TIME/AFF/FLU) · B:상태이상코드:1(해제 0)
@@ -107,7 +109,7 @@ async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG
 const SAVES_KEY = 'saves';
 const allSaves = () => LS.get(SAVES_KEY, {});
 function packState() {
-  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals };
+  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals, views: G.views || [] };
 }
 function saveSlot(silent) {
   if (!G.genre || !G.log.length) return;
@@ -119,7 +121,7 @@ function saveSlot(silent) {
 function applySave(slot, sv) {
   const s = sv.state, log = sv.log || [];
   CFG.slot = slot; saveCfg();
-  Object.assign(G, { genre: sv.genre, st: s.st, buffs: s.buffs, inv: s.inv, skills: s.skills, clues: s.clues, db: s.db, chronicle: s.chronicle, scene: s.scene || [], wounds: s.wounds || {}, vitals: s.vitals || GENRES[sv.genre].vitals, lang: s.lang || 'en', turn: s.turn || 0, queue: [], busy: false, loading: false, mockIdx: 0 });
+  Object.assign(G, { genre: sv.genre, st: s.st, buffs: s.buffs, inv: s.inv, skills: s.skills, clues: s.clues, db: s.db, chronicle: s.chronicle, scene: s.scene || [], wounds: s.wounds || {}, vitals: s.vitals || GENRES[sv.genre].vitals, views: s.views || [], lang: s.lang || 'en', turn: s.turn || 0, queue: [], busy: false, loading: false, mockIdx: 0 });
   if (s.laws) { G.laws = s.laws; LS.set('laws', G.laws); }
   if (s.dict) { G.dict = s.dict; LS.set('dict', G.dict); }
   enterGame();
@@ -192,6 +194,7 @@ function exportTxt() {
   toast('📄 원고 추출 완료');
 }
 
+const makeSil = { pending: new Set() };
 /* ---------- 엔진 연결 ---------- */
 window.AI = {
   async request(ctx) {
@@ -211,6 +214,21 @@ window.AI = {
     return out.trim().replace(/^["“]|["”]$/g, '');
   },
   snapshot,
+  async makeSil(icon, label) {
+    if (!CFG.key || !CFG.dataModel || makeSil.pending.has(icon)) return;
+    makeSil.pending.add(icon);
+    try {
+      const out = await callOR([
+        { role: 'system', content: '너는 아이콘 디자이너다. 요청한 대상의 단순한 채움형 실루엣을 viewBox 0 0 24 24 기준 SVG path의 d 값 하나로만 출력하라. 측면 또는 정면, 형태가 한눈에 알아보이게, 400자 이내. 태그·따옴표·설명 없이 d 값만.' },
+        { role: 'user', content: `${icon} (${label || ''})` }
+      ], { stream: false, max: 300, model: CFG.dataModel });
+      const m = out.match(/d\s*=\s*["']([^"']+)["']/);
+      const d = (m ? m[1] : out).replace(/[`"']/g, '').trim();
+      if (/^[Mm][MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+$/.test(d) && d.length < 1500) {
+        G.silLib[icon] = d; LS.set('sils', G.silLib); injectSil(icon, d); renderScene();
+      }
+    } catch {} finally { makeSil.pending.delete(icon); }
+  },
   afterTurn(raw, ctx) {
     const n = G.turn % 5 === 0 ? DICT.gc() : 0;
     autosave();

@@ -67,6 +67,7 @@ const SFX = (() => {
     slash: () => noise(.22, { vol: .3, freq: 3000, type: 'bandpass', q: .8 }),
     whoosh: () => noise(.3, { vol: .25, freq: 1500, type: 'bandpass', q: 2 }),
     magic: () => [880, 1108.7, 1318.5, 1760].forEach((f, i) => tone(f, .4, { vol: .05, at: i * .07 })),
+    heart: () => { tone(62, .14, { vol: .45, to: 40 }); tone(58, .14, { vol: .35, to: 38, at: .2 }); },
     unlock: () => { try { ctx(); } catch {} }
   };
 })();
@@ -115,6 +116,7 @@ const FX = (() => {
   const flash = color => { const f = $('flash'); f.style.background = color; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); };
 
   return {
+    shake, flash,
     hit() { shake(); flash('radial-gradient(transparent 30%, rgba(255,20,50,.6))'); SFX.thud(); navigator.vibrate?.(120); spray(W / 2, H * .45, 40, '#ff4060', 6, .15, 45); },
     slash() { SFX.slash(); flash('rgba(200,240,255,.18)'); trail(W * .08, H * .22, W * .92, H * .66, '#bfefff', 6, 170, .75); setTimeout(() => trail(W * .88, H * .18, W * .15, H * .72, '#7fd8ff', 4, 150, .7), 110); spray(W / 2, H * .45, 26, '#cdf3ff', 5, 0, 35); },
     arrow() { SFX.whoosh(); trail(-30, H * .34, W + 30, H * .44, '#ffd27a', 3, 230, .35); },
@@ -130,7 +132,7 @@ const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
 function parse(raw) {
   const items = [];
   const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
-  const re = /<(burst|popup_window|choices|d|say|fx|see|gone)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
   let last = 0, m;
   while ((m = re.exec(s))) {
     pushText(s.slice(last, m.index));
@@ -143,6 +145,8 @@ function parse(raw) {
     else if (tag === 'say') items.push({ t: 'say', text: body, ko: a.ko, hint: a.hint });
     else if (tag === 'see') items.push({ t: 'see', a });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
+    else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
+    else if (tag === 't') { if (body) items.push({ t: 'line', text: body.replace(/<[^>]*>/g, ''), tone: a.tone }); }
     else if (tag === 'popup_window') {
       const parts = splitBar(body), opts = parts.filter(p => /^\[.+\]$/.test(p)).map(p => p.slice(1, -1));
       items.push({ t: 'popup', title: a.title || 'SYSTEM', kind: a.kind || 'info', body: parts.filter(p => !/^\[.+\]$/.test(p)).join('\n'), opts });
@@ -204,7 +208,8 @@ function instant(it) {
   if (it.t === 'd') { it.codes.forEach(applyCode); renderHUD(); return true; }
   if (it.t === 'fx') { FX[it.type]?.(); return true; }
   if (it.t === 'see') { seeObj(it.a); return true; }
-  if (it.t === 'gone') { G.scene = G.scene.filter(o => o.id !== it.id); renderScene(); return true; }
+  if (it.t === 'gone') { G.scene = G.scene.filter(o => o.id !== it.id); renderHUD(); return true; }
+  if (it.t === 'view') { setView(it.type, it.off); return true; }
   return false;
 }
 function drainInstant() { while (G.queue.length && instant(G.queue[0])) G.queue.shift(); }
@@ -220,7 +225,7 @@ function step() {
 }
 
 async function show(it) {
-  if (it.t === 'line') addLine(it.text);
+  if (it.t === 'line') { const p = addLine(it.text); if (it.tone) p.classList.add('tone-' + it.tone); }
   else if (it.t === 'say') addSay(it);
   else if (it.t === 'choices') renderChoices(it.opts);
   else if (it.t === 'popup') openPopup(it);
@@ -356,13 +361,62 @@ function applyCode(code) {
 
 /* ---------- HUD ---------- */
 // 상시 수치 대신: 주인공 시야(실루엣) + 세계관별 신체 표시
-function renderHUD() { renderScene(); renderVitals(); }
+function renderHUD() {
+  renderScene(); renderVitals(); renderView();
+  const band = $('topband');
+  if (band) band.classList.toggle('empty', !(G.scene || []).length && (G.vitals || 'none') === 'none');
+}
+
+/* ---------- 시야 연출 (<view type=.. off="1"/>) + 상태 자동 연출 ---------- */
+const VIEW_ONCE = { shake: () => FX.shake(), flash: () => FX.flash('rgba(255,255,255,.85)') };
+const VIEW_KEEP = ['dizzy', 'blur', 'dark', 'tunnel', 'blood', 'underwater', 'night', 'rain', 'fog'];
+function setView(type, off) {
+  type = String(type || '').toLowerCase();
+  if (type === 'clear') G.views = [];
+  else if (VIEW_ONCE[type]) return VIEW_ONCE[type]();
+  else if (VIEW_KEEP.includes(type)) {
+    G.views = (G.views || []).filter(v => v !== type);
+    if (!off) G.views.push(type);
+  }
+  renderView();
+}
+let heartTimer = 0;
+function renderView() {
+  const v = new Set(G.views || []);
+  if ('HP' in (G.st || {}) && G.st.HP / (MAX.HP || 100) <= .3 && G.genre) v.add('lowhp');
+  if ((G.wounds?.HEAD || 0) >= 2) v.add('dizzy');
+  const loc = (G.db || []).filter(r => r[0] === 'L').pop();
+  if (loc && /NT/.test(loc[5] || '')) v.add('night');
+  if (loc && /RN/.test(loc[5] || '')) v.add('rain');
+  if ($('game').hidden) v.clear();
+  const list = [...v], el = $('view');
+  if (el.dataset.v !== list.join()) {
+    el.dataset.v = list.join();
+    el.innerHTML = list.map(t => `<div class="vw-${t}"></div>`).join('');
+    document.body.className = document.body.className.replace(/\bvw-\S+/g, '').trim();
+    list.forEach(t => document.body.classList.add('vw-' + t));
+  }
+  if (v.has('lowhp') && !heartTimer) heartTimer = setInterval(() => SFX.heart(), 1100);
+  if (!v.has('lowhp') && heartTimer) { clearInterval(heartTimer); heartTimer = 0; }
+}
 
 /* ---------- 주인공 시야: <see id icon label dist hostile/> ---------- */
+// 실루엣 라이브러리: 기본 + 데이터 AI가 그려 저장한 것(재사용)
+G.silLib = LS.get('sils', {});
+const hasSil = n => SIL.includes(n) || !!G.silLib[n];
+function injectSil(name, d) {
+  if (document.getElementById('s-' + name)) return;
+  const ns = 'http://www.w3.org/2000/svg', sym = document.createElementNS(ns, 'symbol'), path = document.createElementNS(ns, 'path');
+  sym.id = 's-' + name; sym.setAttribute('viewBox', '0 0 24 24'); path.setAttribute('d', d);
+  sym.append(path); document.querySelector('svg[aria-hidden]').append(sym);
+}
+Object.entries(G.silLib).forEach(([n, d]) => injectSil(n, d));
 const SIL = ['person', 'wolf', 'beast', 'bird', 'dragon', 'skull', 'slime', 'door', 'chest', 'fire', 'item'];
 function seeObj(a) {
   if (!a.id) return;
-  const o = { id: a.id, icon: SIL.includes(a.icon) ? a.icon : 'unknown', label: a.label || '??', dist: a.dist || 'mid', hostile: a.hostile === '1' };
+  const icon = String(a.icon || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (icon && !hasSil(icon)) window.AI?.makeSil?.(icon, a.label);
+  const o = { id: a.id, icon: icon || 'unknown', label: a.label || '??', dist: a.dist || 'mid', hostile: a.hostile === '1' };
   const i = G.scene.findIndex(x => x.id === o.id);
   if (i >= 0) G.scene[i] = o; else G.scene.push(o);
   if (G.scene.length > 6) G.scene.shift();
@@ -372,7 +426,7 @@ function renderScene() {
   const el = $('scene'); if (!el) return;
   el.innerHTML = (G.scene || []).map(o => {
     const known = o.label && o.label !== '??';
-    return `<div class="sil ${esc(o.dist)}${o.hostile ? ' hostile' : ''}"><svg><use href="#s-${known || o.icon !== 'unknown' ? esc(o.icon) : 'unknown'}"/></svg><span>${known ? esc(o.label) : '??'}</span></div>`;
+    return `<div class="sil ${esc(o.dist)}${o.hostile ? ' hostile' : ''}"><svg><use href="#s-${hasSil(o.icon) ? esc(o.icon) : 'unknown'}"/></svg><span>${known ? esc(o.label) : '??'}</span></div>`;
   }).join('');
 }
 
@@ -546,7 +600,7 @@ const MOCK = {
 <d>K:파워 스트라이크:C:근접 피해 증가,I:SWD:낡은 장검:+1:공격+5,I:POT:하급 회복약:+2:HP+30</d>
 그때, 신전 기둥 뒤에서 무언가 번뜩였다.
 <see id="ar" icon="person" label="??" dist="far" hostile="1"/><fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"윽!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
-<d>S:HP:-25,B:BLD:1,W:LLEG:2</d>
+<d>S:HP:-25,B:BLD:1,W:LLEG:2</d><view type="blood"/>
 <popup_window title="피격 경고" kind="warn">출혈 상태 이상 발생|매 턴 체력이 감소한다</popup_window>
 "습격이다! 이방인을 지켜라!"
 <choices>이를 악물고 기둥 뒤로 구른다</choices>
@@ -555,7 +609,7 @@ const MOCK = {
 <see id="ar" icon="person" label="복면 궁수" dist="mid" hostile="1"/>"저기다! 2층 회랑!"
 <choices>회복약을 꺼내 단숨에 들이킨다</choices>
 <d>I:POT:하급 회복약:-1:,S:HP:+20</d>
-쓴맛이 목을 타고 넘어갔다.
+<view type="blood" off="1"/>쓴맛이 목을 타고 넘어갔다.
 허벅지의 화끈거림이 조금 가라앉았다.</timeline>`,
     `<timeline>검을 쥔 손에 힘이 들어갔다.
 <fx type="slash"/>은빛 궤적이 어둠을 갈랐다.
@@ -574,7 +628,8 @@ const MOCK = {
 천장의 백열등이 지직거리며 깜빡였다.
 <see id="door" icon="door" label="철문" dist="near"/>철문 손잡이를 당겼지만 꿈쩍도 하지 않았다.
 벽면 스피커에서 변조된 목소리가 흘러나왔다.
-"60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."
+<t tone="shout">"60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."</t>
+<t tone="thought">침착해. 분명 나갈 방법이 있어.</t>
 <d>L:r01:지하 밀실:TER03:ATM02:NT_CL,P:p01:밀실 탈출:EVT05:ST_ACT:</d>
 <choices>책상 서랍을 뒤진다|철문을 살핀다|스피커를 조사한다</choices></timeline>`,
     `<timeline>녹슨 서랍이 끼익 소리를 내며 열렸다.
@@ -589,7 +644,7 @@ const MOCK = {
 <fx type="magic"/>숨겨진 패널 아래로 숫자 다이얼이 드러났다.
 <d>S:SEN:+1,S:WILL:+5,S:TIME:-5,I:TOL:철사:+1:구부릴 수 있음</d>
 스피커가 다시 지직거렸다.
-"흥미롭군. 하지만 틀리면 대가가 있을 거다."
+<t tone="whisper">"흥미롭군. 하지만 틀리면 대가가 있을 거다."</t>
 <popup_window title="도구 조합" kind="select">작은 놋쇠 열쇠 + 철사 = 임시 피크|[조합한다]|[보류한다]</popup_window></timeline>`,
     `천장에서 물방울이 떨어지기 시작했다. 바닥에 고인 물이 발목을 적셨다. <d>S:TIME:-10</d> "시간이 없어." <burst>쏴아—|배수구에서 물이 역류했다.
 <choices>다이얼에 417을 맞춘다|배수구를 막는다|철문을 두드린다</choices>`
@@ -616,7 +671,7 @@ function mockTranslate(ko) {
 /* ---------- 시작/메뉴 ---------- */
 function startGame(g) {
   SFX.unlock();
-  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
+  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
   enterGame();
   renderHUD();
   request({ kind: 'start', action: null });
@@ -662,7 +717,7 @@ $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePa
 $('btnMute').onclick = () => { setMute(!G.muted); SFX.click(); toast(G.muted ? '음소거' : '소리 켬'); };
 $('btnMenu').onclick = () => {
   if (!confirm('시작 화면으로 돌아갈까요? (현재 진행은 저장되지 않습니다)')) return;
-  G.queue.length = 0; dropPrefetch(); document.body.classList.remove('hud-open'); $('game').hidden = true; $('start').hidden = false;
+  G.queue.length = 0; dropPrefetch(); document.body.classList.remove('hud-open'); $('game').hidden = true; $('start').hidden = false; renderView();
 };
 
 const act = $('act');

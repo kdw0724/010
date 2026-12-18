@@ -273,3 +273,42 @@ body.hud-open #hud { display: block; animation: holoIn .25s cubic-bezier(.2, .9,
 /* 시야 띠: 본문과 겹치지 않도록 흐름 배치 */
 #scene { position: relative; top: auto; left: auto; right: auto; flex: none; margin: 0 52px 0 6px; min-height: 64px; padding-top: 4px; }
 #scene:not(:empty) ~ #story { padding-top: 8px; }
+
+/* 상단 띠: 왼쪽 시야 실루엣 + 오른쪽 신체 표시 (본문 하단을 가리지 않음) */
+#topband { flex: none; display: flex; align-items: flex-start; gap: 8px; margin: 0 52px 0 6px; min-height: 64px; }
+#topband.empty { display: none; }
+#topband #scene, #topband #scene:empty { display: flex; position: static; margin: 0; flex: 1; min-height: 64px; padding-top: 4px; }
+#topband #vitals { margin: 4px 0 0 !important; align-self: flex-start; }
+#topband:not(.empty) ~ #story { padding-top: 8px; }
+#story { padding-bottom: 40px; }
+
+/* 시야 연출 오버레이 */
+#view { position: fixed; inset: 0; pointer-events: none; z-index: 39; }
+#view > div { position: absolute; inset: 0; transition: opacity .8s; animation: fadeIn 1s; }
+.vw-dark { background: radial-gradient(ellipse at 50% 45%, transparent 18%, rgba(0, 0, 0, .88) 75%); }
+.vw-tunnel { background: radial-gradient(circle at 50% 45%, transparent 20%, rgba(0, 0, 0, .95) 50%); }
+.vw-blood { box-shadow: inset 0 0 120px 30px rgba(160, 0, 20, .55); animation: blood 2.6s ease-in-out infinite; }
+@keyframes blood { 50% { opacity: .55; } }
+.vw-lowhp { box-shadow: inset 0 0 90px 24px rgba(255, 20, 50, .55); animation: heart 1.1s infinite; }
+@keyframes heart { 0%, 45%, 100% { opacity: .3; } 10%, 28% { opacity: 1; } }
+.vw-night { background: rgba(4, 8, 35, .45); }
+.vw-underwater { background: linear-gradient(rgba(20, 100, 170, .3), rgba(0, 35, 90, .55)); }
+.vw-fog { background: radial-gradient(transparent 10%, rgba(190, 205, 215, .28)); }
+.vw-rain { background: repeating-linear-gradient(105deg, transparent 0 22px, rgba(170, 210, 255, .13) 22px 23px); animation: rain .45s linear infinite; }
+@keyframes rain { to { background-position: -30px 110px; } }
+body.vw-dizzy #lines { animation: sway 3.2s ease-in-out infinite; filter: blur(.6px); }
+body.vw-underwater #lines { animation: sway 5.5s ease-in-out infinite; filter: blur(.4px); }
+body.vw-blur #lines { filter: blur(1.6px); }
+@keyframes sway { 0%, 100% { transform: translate(0, 0) rotate(0); } 25% { transform: translate(4px, 2px) rotate(.6deg); } 75% { transform: translate(-4px, -1px) rotate(-.6deg); } }
+
+/* 어조 연출 */
+.ln.tone-shout { font-size: 1.2em; font-weight: 800; letter-spacing: .01em; animation: slam .3s cubic-bezier(.2, 1.6, .4, 1), shk .35s .25s; }
+.ln.tone-whisper { font-size: .86em; opacity: .62; letter-spacing: .08em; }
+.ln.tone-thought { font-style: italic; color: #c8b6ff; }
+.ln.tone-shaky { animation: fadeUp .35s, jitter .09s .35s 10; }
+@keyframes shk { 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+@keyframes jitter { 50% { transform: translate(.7px, -.6px); } }
+#view > div { animation: fadeIn 1s; }
+#view > .vw-blood { animation: fadeIn 1s, blood 2.6s ease-in-out 1s infinite; }
+#view > .vw-lowhp { animation: heart 1.1s infinite; }
+#view > .vw-rain { animation: fadeIn 1s, rain .45s linear infinite; }
