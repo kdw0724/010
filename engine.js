@@ -633,7 +633,7 @@ function openPanel(name) {
   const [title, fn] = PANELS[name];
   $('panTitle').textContent = title;
   $('panBody').innerHTML = fn();
-  $('panel').hidden = false; $('panel').dataset.name = name; pushOv();
+  $('panel').hidden = false; $('panel').dataset.name = name; syncBack();
   SFX.ding();
   // 상태창·스킬·인벤토리는 이야기 속 행동: 여는 순간 타임라인에 기록되고 다음 전개에 반영
   const peek = PEEK[name]?.[G.genre];
@@ -648,16 +648,33 @@ const PEEK = {
   skills: { vr: '스킬 목록을 띄워 본다', mystery: '가진 도구를 살펴본다', talk: '외워둔 표현을 떠올려 본다' },
   inv: { vr: '인벤토리를 열어 본다', mystery: '주머니 속 소지품을 뒤적인다', talk: '가방 안을 확인한다' }
 };
-function closePanel() { $('panel').hidden = true; if (history.state?.ov && !POPPING) history.back(); }
-/* 뒤로가기(앱·브라우저): 패널·메뉴가 열려 있으면 그것부터 닫음. 아무것도 없으면 앱 기본 동작(두 번 눌러 종료) */
-let POPPING = false;
-const pushOv = () => { if (!history.state?.ov) history.pushState({ ov: 1 }, ''); };
+function closePanel() { $('panel').hidden = true; syncBack(); }
+/* 뒤로가기(일반 앱처럼): 창 → 메뉴 → 게임 화면 → 시작 화면 순으로 한 단계씩. 시작 화면에서는 앱 기본 동작(두 번 눌러 종료)
+   열린 게 있는 동안만 기록 한 칸(가드)을 유지해, 뒤로가기가 그 칸을 소비하며 한 단계씩 닫음 */
+let SKIP_POP = false, POPPING = false;
+const backLayer = () => !$('panel').hidden || document.body.classList.contains('hud-open') || !$('popup').hidden || !$('game').hidden;
+function syncBack() {
+  if (POPPING) return;
+  if (backLayer()) { if (!history.state?.g) history.pushState({ g: 1 }, ''); }
+  else if (history.state?.g) { SKIP_POP = true; history.back(); }
+}
 window.addEventListener('popstate', () => {
+  if (SKIP_POP) { SKIP_POP = false; return; }
   POPPING = true;
   if (!$('panel').hidden) closePanel();
+  else if (!$('popup').hidden) closePopup();
   else if (document.body.classList.contains('hud-open')) document.body.classList.remove('hud-open');
+  else if (!$('game').hidden) leaveGame();
   POPPING = false;
+  syncBack();
 });
+function leaveGame() {
+  try { if (typeof autosave === 'function' && G.log.length) autosave(); } catch {}
+  G.queue.length = 0; dropPrefetch(); document.body.classList.remove('hud-open');
+  $('game').hidden = true; $('start').hidden = false; renderView();
+  toast('💾 저장하고 시작 화면으로');
+  syncBack();
+}
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 let LOADED_VER = null;
 async function checkUpdate() {
@@ -823,7 +840,7 @@ function startGame(g) {
 function enterGame() {
   dropPrefetch();
   $('start').hidden = true; $('game').hidden = false;
-  $('lines').innerHTML = ''; clearChoices(); closePanel();
+  $('lines').innerHTML = ''; clearChoices(); closePanel(); syncBack();
   $('btnBulk').hidden = G.genre !== 'talk';
   document.body.dataset.genre = G.genre;
 }
@@ -856,14 +873,13 @@ document.querySelectorAll('#power [data-p]').forEach(b => {
   b.addEventListener('pointerdown', e => e.preventDefault()); // 키보드가 닫히지 않게
   b.addEventListener('click', () => { SFX.click(); setPower(+b.dataset.p); $('act').focus(); });
 });
-$('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); if (document.body.classList.toggle('hud-open')) pushOv(); else if (history.state?.ov) history.back(); });
+$('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); document.body.classList.toggle('hud-open'); syncBack(); });
 document.querySelectorAll('[data-panel]').forEach(b => b.addEventListener('click', () => openPanel(b.dataset.panel)));
 $('panClose').onclick = closePanel;
 $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePanel(); });
 $('btnMute').onclick = () => { setMute(!G.muted); renderView(); SFX.click(); toast(G.muted ? '음소거' : '소리 켬'); };
 $('btnMenu').onclick = () => {
-  if (!confirm('시작 화면으로 돌아갈까요? (현재 진행은 저장되지 않습니다)')) return;
-  G.queue.length = 0; dropPrefetch(); document.body.classList.remove('hud-open'); $('game').hidden = true; $('start').hidden = false; renderView();
+  leaveGame();
 };
 
 const act = $('act');
