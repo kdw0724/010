@@ -565,13 +565,14 @@ function seeObj(a) {
   // 바라보는 방향 h(주인공 기준 각도). face="me|away|l|r|대상id", 없으면 이전 값, 처음이면 주인공 쪽
   const bear = polar(o).a, tgt = a.face && (G.scene || []).find(x => x.id === a.face);
   o.h = tgt ? Math.atan2(tgt.x - o.x, tgt.z - o.z) * 180 / Math.PI
-    : { me: bear + 180, away: bear, l: bear - 90, r: bear + 90 }[a.face] ?? prev?.h ?? bear + 180;
+    : { me: bear + 180, away: bear, l: bear - 90, r: bear + 90 }[a.face] ?? prev?.h ?? (o.obj ? 180 : bear + 180);
   if (prev) Object.assign(prev, o); else G.scene.push(o);
   ['obj', 'live'].forEach(t => { const list = G.scene.filter(x => !!x.obj === (t === 'obj')); const cap = t === 'obj' ? 8 : 6; if (list.length > cap) G.scene = G.scene.filter(x => !list.slice(0, list.length - cap).includes(x)); });
   renderScene();
 }
 // 주인공 이동: to=대상 id(그 바로 앞·뒤로) 또는 dir=f|b|l|r + m(미터) / 회전: turn dir=l|r|back
 function moveMe(a) {
+  const snap = snapScene();
   let dx = 0, dz = 0;
   const t = a.to && (G.scene || []).find(x => x.id === a.to);
   let face = null;
@@ -583,13 +584,33 @@ function moveMe(a) {
   } else if (t) { const p = polar(t); dx = t.x - Math.sin(p.a * Math.PI / 180) * 1.4; dz = t.z - Math.cos(p.a * Math.PI / 180) * 1.4; }
   else { const m = +a.m || 3; ({ f: () => dz = m, b: () => dz = -m, l: () => dx = -m, r: () => dx = m })[a.dir || 'f']?.(); }
   G.scene.forEach(o => { o.x -= dx; o.z -= dz; });
-  if (face) rotateBy(polar(face).a); else renderScene();
+  if (face) rotateBy(polar(face).a);
+  tweenFrom(snap);
 }
-function turnMe(dir) { rotateBy({ l: -90, r: 90, back: 180, bl: -135, br: 135 }[dir] ?? 0); }
+function turnMe(dir) { const snap = snapScene(); rotateBy({ l: -90, r: 90, back: 180, bl: -135, br: 135 }[dir] ?? 0); tweenFrom(snap); }
+// 이동·회전을 0.8초에 걸쳐 부드럽게 (매 프레임 다시 투영)
+const snapScene = () => new Map((G.scene || []).map(o => [o.id, { x: o.x, z: o.z, h: o.h }]));
+let TW = 0;
+function tweenFrom(snap) {
+  const tgt = new Map((G.scene || []).map(o => [o.id, { x: o.x, z: o.z, h: o.h }])), t0 = performance.now(), my = ++TW;
+  const el = $('scene'); el?.classList.add('tween');
+  const f = now => {
+    if (my !== TW) return;
+    const k = Math.min(1, (now - t0) / 800), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    (G.scene || []).forEach(o => { const a = snap.get(o.id), b = tgt.get(o.id); if (!a || !b) return;
+      // 회전은 주인공 기준 극좌표로 보간해야 호를 그리며 돎
+      const pa = polar(a), pb = polar(b); let da = pb.a - pa.a; if (da > 180) da -= 360; if (da < -180) da += 360;
+      const ang = (pa.a + da * e) * Math.PI / 180, d = pa.d + (pb.d - pa.d) * e;
+      if (Math.abs(da) > 1) { o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } else { o.x = a.x + (b.x - a.x) * e; o.z = a.z + (b.z - a.z) * e; }
+      if (a.h != null && b.h != null) { let dh = (b.h - a.h) % 360; if (dh > 180) dh -= 360; if (dh < -180) dh += 360; o.h = a.h + dh * e; } });
+    renderScene();
+    if (k < 1) requestAnimationFrame(f); else { (G.scene || []).forEach(o => { const b = tgt.get(o.id); if (b) Object.assign(o, b); }); renderScene(); el?.classList.remove('tween'); }
+  };
+  requestAnimationFrame(f);
+}
 function rotateBy(deg) {
   const r = deg * Math.PI / 180;
   G.scene.forEach(o => { const x = o.x * Math.cos(r) - o.z * Math.sin(r), z = o.x * Math.sin(r) + o.z * Math.cos(r); o.x = x; o.z = z; if (o.h != null) o.h -= deg; });
-  renderScene();
 }
 // 이야기 AI에게 보내는 현재 시야 (주인공 기준)
 const POSN = { l: '왼쪽', cl: '왼앞', c: '정면', cr: '오른앞', r: '오른쪽', b: '등 뒤' };
@@ -600,6 +621,7 @@ function renderScene() {
   const keep = new Set();
   (G.scene || []).forEach(o => {
     if (o.x == null) { const ang = (ANG[o.pos] ?? 0) * Math.PI / 180, d = DEP[o.dist] ?? 6; o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } // 옛 세이브
+    if (o.obj && SHAPES[o.icon]) { render3D(el, o, W, H, F, FX, horizon, eye); keep.add(o.id); return; }
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
     if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
@@ -617,8 +639,85 @@ function renderScene() {
     d.innerHTML = `<svg style="width:${wp}px;height:${hp}px${flip && !o.obj ? ';transform:scaleX(-1)' : ''}"><use href="#s-${esc(ic)}"/></svg><i class="sh"></i><span>${known ? esc(o.label) : '??'}</span>`;
     keep.add(o.id);
   });
-  el.querySelectorAll('.sil').forEach(d => { if (!keep.has(d.dataset.id)) d.remove(); });
+  el.querySelectorAll('.sil, .o3d').forEach(d => { if (!keep.has(d.dataset.id)) d.remove(); });
 }
+/* ---------- 사물 입체(투시도): 상자·기둥(다각기둥)을 실제 3D 좌표로 투영해 면마다 음영 ----------
+   부품: box(x,y,z,너비,높이,깊이,재질) / cyl(x,y,z,반지름,높이,재질,면수) — 단위 m, y는 바닥에서 위로 */
+const MAT = { stone: [118, 140, 162], wood: [140, 104, 70], wax: [236, 228, 205], glass: [120, 200, 240], leaf: [70, 128, 92], metal: [150, 165, 180], flame: [255, 180, 80], cloth: [130, 96, 140], dark: [70, 80, 96], gold: [210, 175, 90] };
+const box = (x, y, z, w, h, d, m) => ({ k: 'box', x, y, z, w, h, d, m });
+const cyl = (x, y, z, r, h, m, n = 8) => ({ k: 'cyl', x, y, z, r, h, m, n });
+const SHAPES = {
+  pillar: [box(0, 0, 0, 1.1, .3, 1.1, 'stone'), cyl(0, .3, 0, .38, 3.9, 'stone', 10), box(0, 4.2, 0, 1.1, .3, 1.1, 'stone')],
+  altar: [box(0, 0, 0, 2.2, .15, 1.2, 'stone'), box(0, .15, 0, 2, .85, 1, 'stone'), cyl(-.7, 1, 0, .05, .25, 'wax', 6), cyl(0, 1, -.2, .05, .32, 'wax', 6), cyl(.7, 1, 0, .05, .25, 'wax', 6)],
+  table: [box(0, .72, 0, 1.6, .07, .9, 'wood'), box(-.72, 0, -.38, .08, .72, .08, 'wood'), box(.72, 0, -.38, .08, .72, .08, 'wood'), box(-.72, 0, .38, .08, .72, .08, 'wood'), box(.72, 0, .38, .08, .72, .08, 'wood')],
+  crate: [box(0, 0, 0, .8, .8, .8, 'wood')],
+  chest: [box(0, 0, 0, .9, .42, .55, 'wood'), box(0, .42, 0, .9, .16, .55, 'dark'), box(0, .3, -.29, .14, .16, .03, 'gold')],
+  wall: [box(0, 0, 0, 6, 3, .4, 'stone')],
+  gate: [box(-2.2, 0, 0, .6, 5, .7, 'stone'), box(2.2, 0, 0, .6, 5, .7, 'stone'), box(0, 4.4, 0, 5, .6, .7, 'stone'), box(0, 0, 0, 3.8, 4.4, .15, 'wood')],
+  door: [box(0, 0, 0, 1.3, 2.3, .2, 'stone'), box(0, 0, -.06, 1.1, 2.2, .1, 'wood')],
+  window: [box(0, .9, 0, 1.4, 1.7, .2, 'stone'), box(0, 1, -.06, 1.2, 1.5, .08, 'glass')],
+  stairs: [0, 1, 2, 3, 4].map(i => box(0, 0, i * .5 - 1, 2.5, (i + 1) * .3, .5, 'stone')),
+  rock: [cyl(0, 0, 0, .9, .7, 'stone', 6), cyl(.1, .7, .05, .55, .45, 'stone', 5)],
+  statue: [box(0, 0, 0, 1.1, .6, 1.1, 'stone'), cyl(0, .6, 0, .28, 1.4, 'stone', 8), box(0, 2, 0, .3, .32, .3, 'stone')],
+  torch: [cyl(0, 0, 0, .05, 1.6, 'wood', 6), cyl(0, 1.6, 0, .1, .22, 'flame', 6)],
+  bed: [box(0, 0, 0, 1.1, .45, 2.1, 'wood'), box(0, .45, .2, 1, .12, 1.6, 'cloth'), box(0, .45, -.78, .7, .15, .35, 'wax')],
+  building: [box(0, 0, 0, 8, 7, 6, 'stone'), box(0, 7, 0, 8.4, .5, 6.4, 'dark'), box(0, 0, -3.02, 1.4, 2.4, .05, 'wood')],
+  car: [box(0, .25, 0, 1.8, .7, 4.2, 'metal'), box(0, .95, .2, 1.6, .55, 2, 'glass')],
+  tree: [cyl(0, 0, 0, .25, 2.6, 'wood', 7), cyl(0, 2.3, 0, 1.5, 1.6, 'leaf', 7), cyl(0, 3.9, 0, 1, 1.4, 'leaf', 7)]
+};
+function partFaces(p) {
+  const V = [], F = [];
+  if (p.k === 'box') {
+    const x0 = p.x - p.w / 2, x1 = p.x + p.w / 2, z0 = p.z - p.d / 2, z1 = p.z + p.d / 2, y0 = p.y, y1 = p.y + p.h;
+    const c = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+    [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]].forEach(f => F.push(f.map(i => c[i])));
+  } else {
+    const ring = y => Array.from({ length: p.n }, (_, i) => { const a = i / p.n * 6.283 + .3; return [p.x + Math.cos(a) * p.r, y, p.z + Math.sin(a) * p.r]; });
+    const b = ring(p.y), t = ring(p.y + p.h);
+    for (let i = 0; i < p.n; i++) { const j = (i + 1) % p.n; F.push([b[i], b[j], t[j], t[i]]); }
+    F.push(t.slice().reverse(), b);
+  }
+  return { F, c: [p.x, p.y + (p.h || 0) / 2, p.z] };
+}
+const sub3 = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const LIGHT = (() => { const l = [-.45, .8, -.4], n = Math.hypot(...l); return l.map(v => v / n); })();
+function clipNear(poly, near) {
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], ia = a[2] >= near, ib = b[2] >= near;
+    if (ia) out.push(a);
+    if (ia !== ib) { const t = (near - a[2]) / (b[2] - a[2]); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near]); }
+  }
+  return out;
+}
+function render3D(el, o, W, H, F, FX, horizon, eye) {
+  const yaw = (o.h ?? 180) * Math.PI / 180, cs = Math.cos(yaw), sn = Math.sin(yaw);
+  const toCam = ([lx, y, lz]) => [o.x + lx * cs + lz * sn, y, o.z - lx * sn + lz * cs];
+  const cam = [0, eye, 0], polys = [];
+  SHAPES[o.icon].forEach(part => {
+    const { F: faces, c } = partFaces(part), cc = toCam(c), col = MAT[part.m] || MAT.stone;
+    faces.forEach(f => {
+      const v = f.map(toCam);
+      let n = cross3(sub3(v[1], v[0]), sub3(v[2], v[0])); const nl = Math.hypot(...n) || 1; n = n.map(q => q / nl);
+      const fc = v.reduce((s, q) => [s[0] + q[0] / v.length, s[1] + q[1] / v.length, s[2] + q[2] / v.length], [0, 0, 0]);
+      if (dot3(n, sub3(fc, cc)) < 0) n = n.map(q => -q);            // 바깥쪽 법선으로
+      if (dot3(n, sub3(fc, cam)) >= 0) return;                        // 뒷면 제거
+      const cl = clipNear(v, .3); if (cl.length < 3) return;
+      const k = .38 + .62 * Math.max(0, dot3(n, LIGHT)), fog = Math.max(.45, 1 - fc[2] / 40);
+      polys.push({ z: Math.hypot(fc[0], fc[2]), pts: cl.map(q => `${(W / 2 + q[0] * FX / q[2]).toFixed(1)},${(horizon + (eye - q[1]) * F / q[2]).toFixed(1)}`).join(' '),
+        fill: `rgb(${col.map(q => Math.round(q * k * fog + 8 * (1 - fog))).join(',')})` });
+    });
+  });
+  let s = el.querySelector(`.o3d[data-id="${CSS.escape(o.id)}"]`);
+  if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'o3d'); s.dataset.id = o.id; el.append(s); }
+  s.setAttribute('width', W); s.setAttribute('height', H);
+  s.style.zIndex = 100 - Math.round(Math.max(o.z, 0) * 3);
+  polys.sort((a, b) => b.z - a.z);
+  const lbl = o.z > .8 && o.label && o.label !== '??' ? `<text x="${(W / 2 + o.x * FX / o.z).toFixed(1)}" y="${(horizon + eye * F / Math.max(o.z, 1.3) + 11).toFixed(1)}">${esc(o.label)}</text>` : '';
+  s.innerHTML = polys.map(p => `<polygon points="${p.pts}" fill="${p.fill}"/>`).join('') + lbl;
+}
+
 // 실루엣 그림을 실제 비율로 늘려 그리기 위해 (원근에 따라 위아래 길이가 달라짐)
 // 건물·구조물만 실제 비율로 늘림. 사람·동물·물건은 비율 유지(둠 스프라이트처럼 찌그러지지 않게)
 const STRETCH = new Set(['pillar', 'wall', 'gate', 'building', 'stairs', 'window', 'door', 'tree', 'statue', 'torch']);
@@ -777,7 +876,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.5';
+const APP_VER = '4.6';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
