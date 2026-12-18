@@ -1,0 +1,549 @@
+'use strict';
+/* engine.js — 문장 큐 · <burst> 연타 · 4단계 개입 · HUD/팝업 · Canvas FX · Web Audio
+   AI 연결: window.AI.request(ctx) → 태그 문자열(<timeline>…). 없으면 더미(mockAI)로 동작 (2단계 api.js에서 교체) */
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const LS = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+const icon = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
+
+/* ---------- 상수 ---------- */
+const GENRES = {
+  vr:      { name: 'VR 판타지 게임',   stats: { HP: 100, MP: 60, WILL: 60, STR: 14, AGI: 12, SEN: 10 }, bars: ['HP', 'MP', 'WILL'] },
+  mystery: { name: '미스터리 방탈출',  stats: { HP: 100, WILL: 60, TIME: 60, SEN: 15, AGI: 10 },     bars: ['HP', 'WILL', 'TIME'] },
+  talk:    { name: '외국인 실전 회화', stats: { WILL: 60, AFF: 20, FLU: 30 },                         bars: ['WILL', 'AFF', 'FLU'] }
+};
+const MAX = { HP: 100, MP: 60, WILL: 100, AFF: 100, FLU: 100, TIME: 60 };
+const LABEL = { HP: 'HP', MP: 'MP', WILL: '의지', AFF: '호감', FLU: '유창', TIME: '남은분', STR: '근력', AGI: '민첩', SEN: '감각' };
+const BUFF = { BLD: '출혈', PSN: '중독', STN: '기절', FRC: '골절', FEAR: '공포', CNF: '혼란', BRN: '화상' };
+const CAT = { SWD: ['sword', '무기'], ARM: ['shield', '방어구'], POT: ['potion', '소모품'], KEY: ['key', '열쇠'], TOL: ['gear', '도구'], ETC: ['gem', '기타'] };
+const DB_LABEL = { L: '장소', N: '인물', P: '사건', F: '세력' };
+
+/* ---------- 상태 ---------- */
+const G = window.G = {
+  genre: 'vr', lang: 'en', st: {}, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [],
+  queue: [], busy: false, loading: false, popup: false, author: false, hudPeek: false, turn: 0, mockIdx: 0,
+  laws: LS.get('laws', []), dict: LS.get('dict', {}), muted: LS.get('muted', false)
+};
+const buffName = c => G.dict[c] || BUFF[c] || c;
+
+/* ---------- Web Audio 효과음 (파일 0개) ---------- */
+const SFX = (() => {
+  let ac;
+  const ctx = () => {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  };
+  function tone(f, d, { type = 'sine', vol = .12, to, at = 0 } = {}) {
+    if (G.muted) return;
+    try {
+      const c = ctx(), t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+      o.type = type; o.frequency.setValueAtTime(f, t);
+      if (to) o.frequency.exponentialRampToValueAtTime(to, t + d);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+      o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d + .02);
+    } catch {}
+  }
+  function noise(d, { vol = .2, freq = 800, q = 1, type = 'lowpass', at = 0 } = {}) {
+    if (G.muted) return;
+    try {
+      const c = ctx(), t = c.currentTime + at, n = c.sampleRate * d | 0, b = c.createBuffer(1, n, c.sampleRate), ch = b.getChannelData(0);
+      for (let i = 0; i < n; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+      s.buffer = b; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = vol;
+      s.connect(f); f.connect(g); g.connect(c.destination); s.start(t);
+    } catch {}
+  }
+  return {
+    click: () => tone(1200, .04, { type: 'square', vol: .03 }),
+    ding: () => { tone(1318.5, .3, { vol: .1 }); tone(1975.5, .45, { vol: .08, at: .08 }); },
+    thud: () => { tone(140, .35, { vol: .5, to: 40 }); noise(.18, { vol: .35, freq: 400 }); },
+    tick: () => tone(220, .08, { type: 'triangle', vol: .2, to: 90 }),
+    slash: () => noise(.22, { vol: .3, freq: 3000, type: 'bandpass', q: .8 }),
+    whoosh: () => noise(.3, { vol: .25, freq: 1500, type: 'bandpass', q: 2 }),
+    magic: () => [880, 1108.7, 1318.5, 1760].forEach((f, i) => tone(f, .4, { vol: .05, at: i * .07 })),
+    unlock: () => { try { ctx(); } catch {} }
+  };
+})();
+
+/* ---------- Canvas 이펙트 ---------- */
+const FX = (() => {
+  const cv = $('fx'), c = cv.getContext('2d');
+  let W = 0, H = 0, raf = 0, parts = [], trails = [];
+  const fit = () => { const d = devicePixelRatio || 1; W = innerWidth; H = innerHeight; cv.width = W * d; cv.height = H * d; c.setTransform(d, 0, 0, d, 0, 0); };
+  addEventListener('resize', fit); fit();
+
+  function loop(now) {
+    c.clearRect(0, 0, W, H);
+    c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+    trails = trails.filter(t => {
+      const k = (now - t.t0) / t.dur; if (k >= 1.6) return false;
+      const p = Math.min(1, Math.max(0, k)), a = k < 1 ? 1 : 1 - (k - 1) / .6, q = Math.max(0, p - t.len);
+      const x = t.x1 + (t.x2 - t.x1) * p, y = t.y1 + (t.y2 - t.y1) * p, tx = t.x1 + (t.x2 - t.x1) * q, ty = t.y1 + (t.y2 - t.y1) * q;
+      const g = c.createLinearGradient(tx, ty, x, y);
+      g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, t.color);
+      c.globalAlpha = a; c.strokeStyle = g; c.lineWidth = t.w; c.shadowColor = t.color; c.shadowBlur = 22;
+      c.beginPath(); c.moveTo(tx, ty); c.lineTo(x, y); c.stroke();
+      return true;
+    });
+    parts = parts.filter(p => {
+      if (--p.life <= 0) return false;
+      p.x += p.vx; p.y += p.vy; p.vy += p.g; p.vx *= .98;
+      c.globalAlpha = p.life / p.max; c.fillStyle = p.color; c.shadowColor = p.color; c.shadowBlur = 12;
+      c.beginPath(); c.arc(p.x, p.y, p.r, 0, 6.283); c.fill();
+      return true;
+    });
+    c.globalAlpha = 1; c.shadowBlur = 0;
+    if (trails.length || parts.length) raf = requestAnimationFrame(loop);
+    else { c.clearRect(0, 0, W, H); raf = 0; }
+  }
+  const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
+  const spray = (x, y, n, color, spd, g, life) => {
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.283, s = Math.random() * spd;
+      parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, g, life: life * (.6 + Math.random() * .4) | 0, max: life, r: 1 + Math.random() * 2.5, color });
+    }
+    kick();
+  };
+  const trail = (x1, y1, x2, y2, color, w, dur, len) => { trails.push({ x1, y1, x2, y2, color, w, dur, len, t0: performance.now() }); kick(); };
+  const shake = () => { const b = document.body; b.classList.remove('shake'); void b.offsetWidth; b.classList.add('shake'); setTimeout(() => b.classList.remove('shake'), 450); };
+  const flash = color => { const f = $('flash'); f.style.background = color; f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); };
+
+  return {
+    hit() { shake(); flash('radial-gradient(transparent 30%, rgba(255,20,50,.6))'); SFX.thud(); navigator.vibrate?.(120); spray(W / 2, H * .45, 40, '#ff4060', 6, .15, 45); },
+    slash() { SFX.slash(); flash('rgba(200,240,255,.18)'); trail(W * .08, H * .22, W * .92, H * .66, '#bfefff', 6, 170, .75); setTimeout(() => trail(W * .88, H * .18, W * .15, H * .72, '#7fd8ff', 4, 150, .7), 110); spray(W / 2, H * .45, 26, '#cdf3ff', 5, 0, 35); },
+    arrow() { SFX.whoosh(); trail(-30, H * .34, W + 30, H * .44, '#ffd27a', 3, 230, .35); },
+    magic() { SFX.magic(); for (let i = 0; i < 60; i++) parts.push({ x: W / 2 + (Math.random() - .5) * W * .7, y: H * .72 + Math.random() * H * .22, vx: (Math.random() - .5) * .6, vy: -1 - Math.random() * 2.5, g: -.01, life: 80, max: 80, r: 1 + Math.random() * 3, color: Math.random() < .5 ? '#5ad1ff' : '#a98bff' }); kick(); },
+    heal() { SFX.magic(); spray(W / 2, H * .5, 50, '#6dffb0', 3, -.03, 70); }
+  };
+})();
+
+/* ---------- 파서 (XML 누락 Fallback 포함) ---------- */
+function attrs(s) { const o = {}; String(s || '').replace(/([\w-]+)\s*=\s*"([^"]*)"/g, (_, k, v) => { o[k] = v; }); return o; }
+const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
+
+function parse(raw) {
+  const items = [];
+  const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
+  const re = /<(burst|popup_window|choices|d|say|fx)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  let last = 0, m;
+  while ((m = re.exec(s))) {
+    pushText(s.slice(last, m.index));
+    last = re.lastIndex;
+    const tag = m[1].toLowerCase(), a = attrs(m[2]), body = (m[3] || '').trim();
+    if (tag === 'burst') { const l = splitBar(body); if (l.length) items.push({ t: 'burst', lines: l }); }
+    else if (tag === 'choices') { const o = splitBar(body); if (o.length) items.push({ t: 'choices', opts: o }); }
+    else if (tag === 'd') { const c = body.split(/[,\n]/).map(x => x.trim()).filter(Boolean); if (c.length) items.push({ t: 'd', codes: c }); }
+    else if (tag === 'fx') items.push({ t: 'fx', type: a.type || body });
+    else if (tag === 'say') items.push({ t: 'say', text: body, ko: a.ko, hint: a.hint });
+    else if (tag === 'popup_window') {
+      const parts = splitBar(body), opts = parts.filter(p => /^\[.+\]$/.test(p)).map(p => p.slice(1, -1));
+      items.push({ t: 'popup', title: a.title || 'SYSTEM', kind: a.kind || 'info', body: parts.filter(p => !/^\[.+\]$/.test(p)).join('\n'), opts });
+    }
+  }
+  pushText(s.slice(last));
+  return items;
+
+  // 태그 밖 텍스트·깨진 태그 → 문장 단위로 분리
+  function pushText(t) {
+    t = t.replace(/<\/?[a-zA-Z_][^<>]*>?/g, ' ');
+    t.split(/\n+|\s*\|\s*|(?<=[.!?。！？…]["”’」』']?)\s+(?=\S)/)
+      .map(x => x.trim()).filter(x => x && /[^\s.·…—-]/.test(x))
+      .forEach(text => items.push({ t: 'line', text }));
+  }
+}
+
+/* ---------- 본문 렌더 ---------- */
+function scrollEnd() { const s = $('story'); requestAnimationFrame(() => { s.scrollTop = s.scrollHeight; }); }
+function addLine(text, cls) {
+  cls = cls || (/^["“'‘「『]/.test(text) ? 'dlg' : 'narr');
+  const p = document.createElement('p');
+  p.className = 'ln ' + cls; p.textContent = text;
+  $('lines').append(p);
+  if (cls !== 'sys') G.log.push(cls.startsWith('act') ? '▶ ' + text : text);
+  scrollEnd();
+  return p;
+}
+function addSay(it) {
+  const p = document.createElement('p');
+  p.className = 'ln say';
+  p.innerHTML = `<span class="fl">${esc(it.text)}</span><span class="tr" hidden>${esc(it.ko)}${it.hint ? `<small>💡 ${esc(it.hint)}</small>` : ''}</span>`;
+  p.addEventListener('click', e => { e.stopPropagation(); SFX.click(); const tr = p.querySelector('.tr'); tr.hidden = !tr.hidden; scrollEnd(); });
+  $('lines').append(p);
+  G.log.push(it.text);
+  scrollEnd();
+}
+function updateTap() {
+  const t = $('tap');
+  t.classList.toggle('loading', G.loading);
+  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
+}
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
+
+/* ---------- 큐 진행 ---------- */
+function instant(it) {
+  if (it.t === 'd') { it.codes.forEach(applyCode); renderHUD(); return true; }
+  if (it.t === 'fx') { FX[it.type]?.(); return true; }
+  return false;
+}
+function drainInstant() { while (G.queue.length && instant(G.queue[0])) G.queue.shift(); }
+
+function step() {
+  while (G.queue.length) {
+    const it = G.queue.shift();
+    if (instant(it)) continue;
+    show(it);
+    return;
+  }
+  passTurn();
+}
+
+async function show(it) {
+  if (it.t === 'line') addLine(it.text);
+  else if (it.t === 'say') addSay(it);
+  else if (it.t === 'choices') renderChoices(it.opts);
+  else if (it.t === 'popup') openPopup(it);
+  else if (it.t === 'burst') {
+    // 불가항력 자동 연타: 입력 차단 후 0.3초 간격 확정 출력
+    G.busy = true; document.body.classList.add('bursting'); updateTap();
+    for (let i = 0; i < it.lines.length; i++) {
+      addLine(it.lines[i], 'burst'); SFX.tick(); navigator.vibrate?.(25);
+      if (i < it.lines.length - 1) await sleep(300);
+    }
+    await sleep(150);
+    G.busy = false; document.body.classList.remove('bursting');
+    drainInstant();
+  }
+  updateTap();
+}
+
+function passTurn() { if (!G.loading) { clearChoices(); request({ kind: 'pass', action: null }); } }
+
+/* ---------- 개입 (선택지/입력/작가/팝업) ---------- */
+function send(text, kind = 'input') {
+  text = String(text || '').trim();
+  if (!text || G.loading || G.busy) return false;
+  const dropped = G.queue.filter(i => !['d', 'fx'].includes(i.t)).length;
+  G.queue.length = 0; clearChoices();
+  if (dropped) addLine(`— 미래 ${dropped}줄 폐기 · 타임라인 분기 —`, 'sys');
+  const author = kind === 'input' && G.author;
+  addLine(text, author ? 'act author' : 'act');
+  let judge = null;
+  if (kind === 'input' && !author && 'WILL' in G.st) {
+    const w = G.st.WILL;
+    if (w >= 70) { judge = 'HIGH'; addLine(`극한 집중 — 후한 판정 (WILL ${w}→${w - 10})`, 'sys'); applyCode('S:WILL:-10'); renderHUD(); }
+    else if (w <= 30) { judge = 'LOW'; addLine(`의지 저하 — 판정 보정 감소 (WILL ${w})`, 'sys'); }
+  }
+  if (author) { $('author').checked = false; setAuthor(false); }
+  request({ kind, action: text, author, judge });
+  return true;
+}
+
+async function request(o) {
+  if (G.loading) return;
+  G.loading = true; G.turn++; updateTap();
+  const ctx = {
+    genre: G.genre, lang: G.lang, turn: G.turn, laws: G.laws.slice(), stats: { ...G.st }, buffs: { ...G.buffs },
+    hudPeek: G.hudPeek, recent: G.log.slice(-12), ...o
+  };
+  G.hudPeek = false;
+  try {
+    const raw = await (window.AI?.request || mockAI)(ctx);
+    const items = parse(raw);
+    if (!items.length) throw new Error('빈 응답');
+    G.queue.push(...items);
+    G.loading = false;
+    step();
+  } catch (e) {
+    G.loading = false;
+    addLine('⚠ 응답 오류: ' + (e.message || e), 'sys');
+  }
+  updateTap();
+}
+
+/* ---------- 압축 코드 적용 (<d>) ---------- */
+function applyCode(code) {
+  const p = code.split(':').map(s => s.trim()), k = p[0].toUpperCase();
+  if (k === 'S') {
+    const key = p[1], v = Number(p[2]) || 0, old = G.st[key] ?? 0;
+    G.st[key] = Math.max(0, Math.min(MAX[key] ?? 999, old + v));
+    if (key === 'HP' && v < 0) FX.hit();
+    if (key === 'HP' && v > 0) FX.heal();
+  } else if (k === 'B') {
+    const v = Number(p[2]) || 0;
+    if (v) G.buffs[p[1]] = v; else delete G.buffs[p[1]];
+  } else if (k === 'I') {
+    const [, cat, name, dq, ...rest] = p, q = Number(dq) || 0, opt = rest.join(':');
+    if (!name) return;
+    if (cat === 'CLU') { if (q > 0 && !G.clues.some(c => c.name === name)) G.clues.push({ name, opt }); return; }
+    let it = G.inv.find(i => i.name === name);
+    if (!it) { if (q <= 0) return; it = { cat, name, qty: 0, opt }; G.inv.push(it); }
+    it.qty += q; if (opt) it.opt = opt;
+    if (it.qty <= 0) G.inv.splice(G.inv.indexOf(it), 1);
+  } else if (k === 'K') {
+    const [, name, grade = '', ...eff] = p, s = G.skills.find(x => x.name === name);
+    if (s) Object.assign(s, { grade, eff: eff.join(':') }); else if (name) G.skills.push({ name, grade, eff: eff.join(':') });
+  } else if (k === 'DICT') {
+    G.dict[p[1]] = p.slice(2).join(':'); LS.set('dict', G.dict); toast(`사전 등록: ${p[1]}`);
+  } else if (DB_LABEL[k] && p[1]) {
+    const i = G.db.findIndex(r => r[0] === k && r[1] === p[1]);
+    if (i >= 0) G.db[i] = p; else G.db.push(p);
+  }
+}
+
+/* ---------- HUD ---------- */
+function renderHUD() {
+  const g = GENRES[G.genre];
+  $('bars').innerHTML = g.bars.map(k => {
+    const v = G.st[k] ?? 0, m = MAX[k] || 100;
+    return `<div class="bar b-${k}"><span>${LABEL[k]}</span><i><b style="width:${Math.min(100, v / m * 100)}%"></b></i><em>${v}</em></div>`;
+  }).join('');
+  $('buffs').innerHTML = Object.entries(G.buffs).map(([c, v]) => `<span class="chip">${esc(buffName(c))}${v > 1 ? ' ×' + v : ''}</span>`).join('');
+  const w = G.st.WILL ?? 0, wb = $('willBadge');
+  wb.textContent = 'WILL ' + w; wb.className = 'will' + (w >= 70 ? ' hi' : w <= 30 ? ' lo' : '');
+}
+
+function renderChoices(opts) {
+  const c = $('choices'); c.innerHTML = '';
+  opts.forEach(t => {
+    const b = document.createElement('button');
+    b.className = 'hbtn choice'; b.textContent = t;
+    b.onclick = () => { SFX.click(); send(t, 'choice'); };
+    c.append(b);
+  });
+}
+function clearChoices() { $('choices').innerHTML = ''; }
+
+/* ---------- 자동 팝업 ---------- */
+function openPopup(it) {
+  G.popup = true;
+  const w = $('popup'); w.hidden = false;
+  w.firstElementChild.className = 'holo win ' + (it.kind || 'info');
+  $('popTitle').textContent = it.title;
+  $('popBody').textContent = it.body;
+  const o = $('popOpts'); o.innerHTML = '';
+  const sel = it.opts.length > 0;
+  (sel ? it.opts : ['확인']).forEach(label => {
+    const b = document.createElement('button');
+    b.className = 'hbtn'; b.textContent = label;
+    b.onclick = () => { SFX.click(); closePopup(); if (sel) send(label, 'popup'); };
+    o.append(b);
+  });
+  SFX.ding();
+}
+function closePopup() { $('popup').hidden = true; G.popup = false; updateTap(); }
+
+/* ---------- HUD 패널 (토큰 소모 없음) ---------- */
+const PANELS = {
+  status: ['상태창 / 단서수첩', () => `
+    <div class="grid2">${Object.entries(G.st).map(([k, v]) => `<div class="stat"><span>${LABEL[k] || k}</span><b>${v}${MAX[k] ? ' / ' + MAX[k] : ''}</b></div>`).join('')}</div>
+    <h4>상태 이상</h4>${Object.keys(G.buffs).length ? `<div id="buffs2">${Object.entries(G.buffs).map(([c, v]) => `<span class="chip">${esc(buffName(c))} ${v}</span>`).join(' ')}</div>` : '<p class="muted">없음</p>'}
+    <h4>단서 수첩</h4>${G.clues.length ? `<ul class="list">${G.clues.map(c => `<li>${icon('scroll')}<b>${esc(c.name)}</b><span></span><small>${esc(c.opt)}</small></li>`).join('')}</ul>` : '<p class="muted">아직 단서가 없다</p>'}`],
+  skills: ['스킬 / 도구', () => {
+    const tools = G.inv.filter(i => ['KEY', 'TOL'].includes(i.cat));
+    return `<h4>스킬</h4>${G.skills.length ? `<ul class="list">${G.skills.map(s => `<li>${icon('bolt')}<b>${esc(s.name)}</b><span class="will">${esc(s.grade)}</span><small>${esc(s.eff)}</small></li>`).join('')}</ul>` : '<p class="muted">습득한 스킬 없음</p>'}
+      <h4>도구</h4>${tools.length ? `<ul class="list">${tools.map(i => `<li>${icon(CAT[i.cat][0])}<b>${esc(i.name)}</b><span>×${i.qty}</span><small>${esc(i.opt)}</small></li>`).join('')}</ul>` : '<p class="muted">도구 없음</p>'}`;
+  }],
+  inv: ['인벤토리', () => G.inv.length
+    ? `<div class="slots">${G.inv.map(i => `<div class="slot ${esc(i.cat)}">${icon((CAT[i.cat] || CAT.ETC)[0])}<span class="q">×${i.qty}</span>${esc(i.name)}<small>${esc(i.opt || (CAT[i.cat] || CAT.ETC)[1])}</small></div>`).join('')}</div>`
+    : '<p class="muted">비어 있음</p>'],
+  law: ['🌐 상식 개변 (World Law)', () => `
+    <p class="muted">여기 적힌 규칙은 태초부터 존재한 당연한 세계의 상식으로 프롬프트 최상단에 강제 주입된다. 주인공 외 NPC는 의문을 갖지 않는다.</p>
+    ${G.laws.length ? `<ul class="list">${G.laws.map((l, i) => `<li>${icon('globe')}<b>${esc(l)}</b><button class="del" data-del="${i}" aria-label="삭제">✕</button></li>`).join('')}</ul>` : '<p class="muted">등록된 법칙 없음</p>'}
+    <form class="law-form" id="lawForm"><input class="panel-input" id="lawIn" placeholder="예: 이 세계에서 인사는 서로의 이마를 맞대는 것이다" autocomplete="off"><button class="hbtn">추가</button></form>`],
+  note: ['작가 노트 (압축 DB)', () => `
+    <p class="muted">활성 DB — 칸을 눌러 바로 수정. 코드: ${Object.entries(DB_LABEL).map(([k, v]) => k + '=' + v).join(' · ')}</p>
+    ${G.db.length ? `<table class="tbl">${G.db.map((r, ri) => `<tr><td>${r[0]}</td>${r.slice(1).map((v, ci) => `<td><input data-r="${ri}" data-c="${ci + 1}" value="${esc(v)}"></td>`).join('')}</tr>`).join('')}</table>
+      <h4>원본 코드</h4><div class="code">${G.db.map(r => esc(r.join(':'))).join('<br>')}</div>` : '<p class="muted">아직 기록 없음</p>'}
+    <h4>동적 사전 (DICT)</h4>${Object.keys(G.dict).length ? `<div class="code">${Object.entries(G.dict).map(([k, v]) => esc(k + ' = ' + v)).join('<br>')}</div>` : '<p class="muted">등록된 신규 코드 없음</p>'}`]
+};
+function openPanel(name) {
+  const [title, fn] = PANELS[name];
+  $('panTitle').textContent = title;
+  $('panBody').innerHTML = fn();
+  $('panel').hidden = false; $('panel').dataset.name = name;
+  G.hudPeek = true; SFX.ding();
+}
+function closePanel() { $('panel').hidden = true; }
+
+$('panBody').addEventListener('click', e => {
+  const d = e.target.closest('[data-del]');
+  if (d) { G.laws.splice(+d.dataset.del, 1); LS.set('laws', G.laws); openPanel('law'); }
+});
+$('panBody').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = $('lawIn').value.trim();
+  if (v) { G.laws.push(v); LS.set('laws', G.laws); toast('세계 법칙 추가됨'); openPanel('law'); }
+});
+$('panBody').addEventListener('change', e => {
+  const i = e.target; if (!i.dataset.r) return;
+  G.db[+i.dataset.r][+i.dataset.c] = i.value.trim(); toast('DB 수정됨');
+});
+
+/* ---------- 더미 AI (2단계 api.js 연결 전) ---------- */
+function talkScripts(lang) {
+  const S = (en, ja, ko, hen, hja) => `<say ko="${ko}" hint="${lang === 'ja' ? hja : hen}">${lang === 'ja' ? ja : en}</say>`;
+  return [
+    `<timeline>공항 입국장의 자동문이 열렸다.
+캐리어 바퀴 소리와 낯선 언어가 뒤섞여 귀를 때렸다.
+안내 데스크의 직원이 미소를 지으며 고개를 들었다.
+${S('Hi there! How can I help you today?', 'こんにちは！何かお手伝いしましょうか？', '안녕하세요! 무엇을 도와드릴까요?', 'How can I help you? = 무엇을 도와드릴까요', 'お手伝い = 도움')}
+<d>N:staff:공항 직원:1:ESFJ:2w1-T00:ENV02:R01,L:ap:입국장:TER01:ATM01:DY_CL</d>
+<choices>시내 가는 법을 묻는다|환전소 위치를 묻는다|와이파이 비밀번호를 묻는다</choices></timeline>`,
+    `<timeline>직원이 지도를 펼쳐 손가락으로 노선을 짚었다.
+${S("If you take the airport express, you'll get there in 30 minutes.", '空港特急に乗れば、30分で着きますよ。', '공항 철도를 타면 30분이면 도착해요.', 'get there = 도착하다', '着きます = 도착합니다')}
+${S('You can buy a ticket from the machine over there.', 'あちらの機械で切符を買えますよ。', '표는 저쪽 기계에서 사시면 돼요.', 'over there = 저쪽에', 'あちら = 저쪽')}
+<d>S:AFF:+10,S:FLU:+5</d>
+<popup_window title="핵심 표현" kind="info">${lang === 'ja' ? '着きます — 도착합니다|あちら — 저쪽' : 'get there — 도착하다|over there — 저쪽에'}</popup_window>
+<choices>고맙다고 인사한다|가격을 묻는다|막차 시간을 묻는다</choices></timeline>`,
+    `<timeline>직원이 잠시 생각하더니 덧붙였다.
+${S("Oh, and the last train leaves early today. You'd better hurry!", 'あ、今日は終電が早いので、急いだほうがいいですよ！', '참, 오늘은 막차가 일찍 끊겨요. 서두르세요!', "You'd better = ~하는 게 좋아요", '急いだほうがいい = 서두르는 게 좋다')}
+갑자기 뒤에서 누군가 어깨를 세게 부딪쳤다.
+<burst>쿵.|캐리어가 옆으로 넘어졌다.|"${lang === 'ja' ? 'すみません！' : 'Sorry!'}"</burst>
+<d>S:WILL:-5</d>
+<choices>괜찮다고 말한다|캐리어를 세운다|직원에게 다시 묻는다</choices></timeline>`
+  ];
+}
+const MOCK = {
+  vr: () => [
+    `<timeline>차가운 석조 신전의 공기가 폐부를 찔렀다.
+발밑의 대리석 위로 희미한 빛의 문양이 꺼져 갔다.
+"깨어났군, 이방인."
+흰 로브의 신관이 가볍게 손짓했다.
+<popup_window title="직업 선택" kind="select">당신의 영혼에 맞는 길을 고르십시오.|[전사]|[궁수]|[마법사]</popup_window>
+<d>L:tmp:빛의 신전:TER02:ATM03:DY_CL,N:pri:신관 엘런:1:INFJ:1w9-T00:ENV03:R02</d></timeline>`,
+    `<timeline>신관이 고개를 끄덕이자 제단 위의 촛불이 일제히 흔들렸다.
+<d>K:파워 스트라이크:C:근접 피해 증가,I:SWD:낡은 장검:+1:공격+5,I:POT:하급 회복약:+2:HP+30</d>
+그때, 신전 기둥 뒤에서 무언가 번뜩였다.
+<fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"윽!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
+<d>S:HP:-25,B:BLD:1</d>
+<popup_window title="피격 경고" kind="warn">출혈 상태 이상 발생|매 턴 체력이 감소한다</popup_window>
+"습격이다! 이방인을 지켜라!"
+<choices>기둥 뒤로 구른다|화살을 뽑는다|회복약을 마신다</choices></timeline>`,
+    `<timeline>검을 쥔 손에 힘이 들어갔다.
+<fx type="slash"/>은빛 궤적이 어둠을 갈랐다.
+복면을 쓴 사내가 비명을 지르며 물러섰다.
+<d>S:WILL:+5,P:p01:신전 습격:EVT03:ST_ACT:,F:shd:그림자 길드:FAC04:-40:ATT_WNT</d>
+"쳇, 각성자였나."
+사내가 연막을 터뜨리고 사라졌다.
+<popup_window title="퀘스트" kind="quest">신전 습격자의 배후를 추적하라.|보상: 경험치, 신전의 신뢰|[수락]|[거절]</popup_window></timeline>`,
+    // 일부러 태그를 깨뜨린 응답 (Fallback 테스트)
+    `신관이 다가와 상처에 손을 얹었다. 따뜻한 빛이 스며들었다. <d>S:HP:+20,B:BLD:0,DICT:T21:신관 공포증</d><fx type="magic"/> "움직이지 마십시오." <burst>통증이 가라앉았다.|숨이 트였다.
+<choices>습격자에 대해 묻는다|신전을 나선다|주변을 살핀다</choices>`
+  ],
+  mystery: () => [
+    `<timeline>눈을 뜨자 곰팡이 냄새가 코를 찔렀다.
+사방이 콘크리트 벽인 좁은 방이었다.
+천장의 백열등이 지직거리며 깜빡였다.
+철문 손잡이를 당겼지만 꿈쩍도 하지 않았다.
+벽면 스피커에서 변조된 목소리가 흘러나왔다.
+"60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."
+<d>L:r01:지하 밀실:TER03:ATM02:NT_CL,P:p01:밀실 탈출:EVT05:ST_ACT:</d>
+<choices>책상 서랍을 뒤진다|철문을 살핀다|스피커를 조사한다</choices></timeline>`,
+    `<timeline>녹슨 서랍이 끼익 소리를 내며 열렸다.
+안에는 찢어진 사진 한 장과 작은 열쇠가 있었다.
+<d>I:CLU:찢어진 사진:+1:뒷면에 '4·1·7',I:KEY:작은 놋쇠 열쇠:+1:서랍용 자물쇠</d>
+<popup_window title="단서 획득" kind="info">찢어진 사진 — 뒷면에 숫자 '4·1·7'|작은 놋쇠 열쇠 — 작은 자물쇠에 맞을 것 같다</popup_window>
+그 순간 발밑의 타일이 덜컥 꺼졌다.
+<burst>딸깍.|바닥이 기울었다.|발목이 틀어졌다.|"악!"</burst>
+<d>S:HP:-15,B:FRC:1,S:TIME:-5</d>
+<choices>절뚝이며 벽을 짚는다|사진 숫자를 철문에 입력한다|열쇠 구멍을 찾는다</choices></timeline>`,
+    `<timeline>손끝으로 벽을 더듬자 미세한 홈이 느껴졌다.
+<fx type="magic"/>숨겨진 패널 아래로 숫자 다이얼이 드러났다.
+<d>S:SEN:+1,S:WILL:+5,S:TIME:-5,I:TOL:철사:+1:구부릴 수 있음</d>
+스피커가 다시 지직거렸다.
+"흥미롭군. 하지만 틀리면 대가가 있을 거다."
+<popup_window title="도구 조합" kind="select">작은 놋쇠 열쇠 + 철사 = 임시 피크|[조합한다]|[보류한다]</popup_window></timeline>`,
+    `천장에서 물방울이 떨어지기 시작했다. 바닥에 고인 물이 발목을 적셨다. <d>S:TIME:-10</d> "시간이 없어." <burst>쏴아—|배수구에서 물이 역류했다.
+<choices>다이얼에 417을 맞춘다|배수구를 막는다|철문을 두드린다</choices>`
+  ],
+  talk: () => talkScripts(G.lang)
+};
+async function mockAI(ctx) {
+  await sleep(450 + Math.random() * 300);
+  const list = MOCK[ctx.genre]();
+  let i = 0;
+  if (ctx.kind !== 'start') i = 1 + (G.mockIdx++ % (list.length - 1));
+  let pre = '';
+  if (ctx.hudPeek) pre += '창을 확인하고 손짓으로 닫는 사이, 짧은 시간이 흘렀다.\n';
+  if (ctx.kind === 'pass') pre += '가만히 숨을 고르며 상황을 지켜보았다.\n';
+  if (ctx.author) pre += '작가가 못 박은 결과가 그대로 현실이 되었다.\n';
+  if (ctx.judge === 'HIGH') pre += '극한의 집중 속에서, 몸이 생각보다 먼저 움직였다.\n';
+  if (ctx.judge === 'LOW') pre += '손끝이 떨렸다. 생각처럼 몸이 따라주지 않았다.\n';
+  return pre + list[i];
+}
+function mockTranslate(ko) {
+  return (G.lang === 'ja' ? '[JA] ' : '[EN] ') + ko + ' (API 연결 후 자연스러운 외국어로 변환)';
+}
+
+/* ---------- 시작/메뉴 ---------- */
+function startGame(g) {
+  SFX.unlock();
+  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
+  $('start').hidden = true; $('game').hidden = false;
+  $('lines').innerHTML = ''; clearChoices();
+  $('btnBulk').hidden = g !== 'talk';
+  document.body.dataset.genre = g;
+  addLine(`【${GENRES[g].name}】 본문을 터치해 한 줄씩 읽고, 언제든 행동을 입력해 개입하세요.`, 'sys');
+  renderHUD();
+  request({ kind: 'start', action: null });
+}
+
+function setAuthor(on) {
+  G.author = on;
+  document.body.classList.toggle('author-on', on);
+}
+function setMute(m) {
+  G.muted = m; LS.set('muted', m);
+  $('btnMute').querySelector('use').setAttribute('href', m ? '#i-mute' : '#i-sound');
+}
+
+/* ---------- 이벤트 바인딩 ---------- */
+let selGenre = 'vr';
+document.querySelectorAll('.genre').forEach(b => b.addEventListener('click', () => {
+  selGenre = b.dataset.g; SFX.unlock(); SFX.click();
+  document.querySelectorAll('.genre').forEach(x => x.classList.toggle('sel', x === b));
+  $('langWrap').hidden = selGenre !== 'talk';
+}));
+$('btnStart').onclick = () => { SFX.ding(); startGame(selGenre); };
+
+$('story').addEventListener('click', () => {
+  if (G.busy || G.loading || G.popup) return;
+  SFX.click(); step();
+});
+document.querySelectorAll('[data-panel]').forEach(b => b.addEventListener('click', () => openPanel(b.dataset.panel)));
+$('panClose').onclick = closePanel;
+$('panel').addEventListener('click', e => { if (e.target === $('panel')) closePanel(); });
+$('btnMute').onclick = () => { setMute(!G.muted); SFX.click(); toast(G.muted ? '음소거' : '소리 켬'); };
+$('btnMenu').onclick = () => {
+  if (!confirm('시작 화면으로 돌아갈까요? (현재 진행은 저장되지 않습니다)')) return;
+  G.queue.length = 0; $('game').hidden = true; $('start').hidden = false;
+};
+
+const act = $('act');
+const autosize = () => { act.style.height = 'auto'; act.style.height = Math.min(act.scrollHeight, 120) + 'px'; };
+act.addEventListener('input', autosize);
+act.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('btnSend').click(); }
+});
+$('btnSend').onclick = () => {
+  SFX.click();
+  if (!act.value.trim()) { if (!G.busy && !G.loading && !G.popup) step(); return; }
+  if (send(act.value, 'input')) { act.value = ''; autosize(); }
+};
+$('author').addEventListener('change', e => { setAuthor(e.target.checked); SFX.click(); toast(e.target.checked ? '⚡ 작가 개입: 구체적 결과까지 적으면 그대로 확정' : '작가 개입 해제'); });
+$('btnBulk').onclick = async () => {
+  const v = act.value.trim();
+  if (!v) { toast('한국어로 하고 싶은 말을 먼저 입력하세요'); return; }
+  act.value = await (window.AI?.translate || mockTranslate)(v, G.lang); autosize(); SFX.ding();
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (!$('panel').hidden) closePanel(); }
+});
+
+setMute(G.muted);
