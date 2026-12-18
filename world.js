@@ -73,6 +73,13 @@ function plotText(p = G.plot) {
   return out.join('\n');
 }
 const saveWorld = () => LS.set('world', G.world);
+// 세계 안에 상태창 같은 시스템 인터페이스가 있는가 (VR 게임·헌터 시스템 등). 없으면 메뉴는 이야기 밖의 도구일 뿐
+function sysUI() {
+  if (typeof G.world?.sys === 'boolean') return G.world.sys;
+  const t = worldText();
+  if (/상태창|게임 접속|시스템/.test(t)) return true;
+  return t ? false : G.genre === 'vr';
+}
 const savePlot = () => LS.set('plot', G.plot);
 
 /* ---------- AI 전체 플롯 설계 ---------- */
@@ -157,6 +164,7 @@ async function quickStart(idea) {
   let genre = /방탈출|탈출|추리|미스터리|호러|공포|밀실|수수께끼/.test(idea) ? 'mystery' : /회화|영어|일본어|외국어/.test(idea) ? 'talk' : 'vr';
   const set = j => {
     G.world = { sel: {}, notes: String(j.world || idea).trim(), me: String(j.me || '').trim() };
+    if (typeof j.system === 'boolean') G.world.sys = j.system;
     G.plot = { theme: String(j.theme || '').trim(), ending: String(j.ending || '').trim(), ai: String(j.plot || '').trim(), aiAuto: !j.plot, fresh: !!j.plot };
     if (['vr', 'mystery', 'talk'].includes(j.mode)) genre = j.mode;
     saveWorld(); savePlot();
@@ -166,7 +174,8 @@ async function quickStart(idea) {
   try {
     const out = await callOR([
       { role: 'system', content: `너는 인터랙티브 1인칭 소설의 기획자다. 유저가 대충 쓴 설명(오타·반말·짧은 메모 가능)을 존중해 빈 곳을 채워 구체적인 설정을 만든다. 유저가 쓴 내용은 바꾸지 말고 그대로 살린다. 한국어. 아래 JSON 하나만 출력(코드블록 금지):
-{"mode":"vr|mystery|talk","title":"작품 제목","world":"세계관 상세(시대·장소·사회·규칙·위험·분위기, 8~12문장)","me":"주인공(이름·나이·직업·성격·능력과 한계·싸움 경험·이 세계에 대해 아는 정도·원하는 것, 3~5문장)","theme":"유저가 이야기 전체에 걸쳐 원한 요소(없으면 빈 문자열)","ending":"유저가 결말을 지정했을 때만 그 결말(아니면 빈 문자열)","plot":"도입·전개·위기·절정·결말 5단계 전체 플롯(각 1~2문장, 핵심 인물·갈등·복선 포함)","opening":"첫 장면 상황 한 문장"}
+{"mode":"vr|mystery|talk","title":"작품 제목","world":"세계관 상세(시대·장소·사회·규칙·위험·분위기, 8~12문장)","me":"주인공(이름·나이·직업·성격·능력과 한계·싸움 경험·이 세계에 대해 아는 정도·원하는 것, 3~5문장)","theme":"유저가 이야기 전체에 걸쳐 원한 요소(없으면 빈 문자열)","ending":"유저가 결말을 지정했을 때만 그 결말(아니면 빈 문자열)","plot":"도입·전개·위기·절정·결말 5단계 전체 플롯(각 1~2문장, 핵심 인물·갈등·복선 포함)","opening":"첫 장면 상황 한 문장","system":true|false}
+system: 세계 안에 상태창·스킬창 같은 시스템 창이 실제로 있으면 true(VR 게임 접속, 헌터 시스템, 게임 빙의 등), 아니면 false.
 mode: 탐색·추리·탈출·공포 위주면 mystery, 외국어 회화 연습이면 talk, 그 외(모험·전투·일상·로맨스 등) vr.` },
       { role: 'user', content: idea }
     ], { stream: false, max: 1600 });

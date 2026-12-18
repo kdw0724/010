@@ -924,7 +924,7 @@ function openPanel(name) {
   $('panel').hidden = false; $('panel').dataset.name = name; syncBack();
   SFX.ding();
   // 상태창·스킬·인벤토리는 이야기 속 행동: 여는 순간 타임라인에 기록되고 다음 전개에 반영
-  const peek = PEEK[name]?.[G.genre];
+  const peek = sysUI() && PEEK[name]?.[G.genre]; // 시스템 창이 있는 세계에서만 '창을 여는 것'이 이야기 속 행동
   if (peek && !$('game').hidden) {
     G.hudPeek = true;
     if (!G.busy && G.log[G.log.length - 1] !== '▶ ' + peek) addLine(peek, 'act');
@@ -965,7 +965,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.3';
+const APP_VER = '6.4';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1143,6 +1143,7 @@ function enterGame() {
   $('lines').innerHTML = ''; clearChoices(); closePanel(); syncBack();
   $('btnBulk').hidden = G.genre !== 'talk';
   document.body.dataset.genre = G.genre;
+  $('hud').classList.toggle('holo', sysUI()); // 시스템 없는 세계: 홀로그램 아닌 평범한 메뉴
 }
 
 function setAuthor(on) {

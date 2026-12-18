@@ -21,7 +21,7 @@ function systemPrompt(ctx) {
 아래 규칙은 이유나 개연성을 따질 필요 없이 태초부터 존재한 100% 당연한 세계의 상식이다. 주인공 외 모든 NPC는 일절 의문이나 위화감 없이 이를 따르며 행동한다.
 ${laws}
 ${typeof worldText === 'function' && worldText() ? `\n[세계관 — 작가가 고른 기본 설정]\n${worldText()}\n` : ''}${typeof plotText === 'function' && plotText() ? `\n${plotText()}\n` : ''}
-[장르] ${GENRE_RULE[ctx.genre]}${ctx.genre === 'talk' ? ` 외국어: ${LANG_NAME[ctx.lang] || ctx.lang}.` : ''}
+[장르] ${ctx.genre === 'vr' && typeof sysUI === 'function' && !sysUI() ? '세계관을 따르는 1인칭 모험 이야기. 메인 플롯이 있다.' : GENRE_RULE[ctx.genre]}${typeof sysUI === 'function' && !sysUI() ? ' 이 세계에는 상태창·시스템 창이 없다: popup_window를 쓰지 않고, 스탯·소지품은 내부 기록일 뿐 본문에서 창처럼 다루지 않는다. 유저가 메뉴를 여는 것은 이야기 밖의 일이다.' : ''}${ctx.genre === 'talk' ? ` 외국어: ${LANG_NAME[ctx.lang] || ctx.lang}.` : ''}
 
 [출력 형식 — 반드시 지킬 것]
 <timeline> 안에 다음 10~16개의 문장/대사 단위를 한 줄에 하나씩 출력한다. 유저는 소설을 읽듯 터치로 넘기며, 미리 써둔 전개를 그대로 승인하며 읽는다.
