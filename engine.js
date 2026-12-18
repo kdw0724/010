@@ -367,7 +367,7 @@ function dropPrefetch() { PF.p = null; PF.tok++; }
 function send(text, kind = 'input') {
   text = String(text || '').trim();
   if (!text || G.loading || G.busy) return false;
-  G.waiting = false;
+  G.waiting = false; closePopup();
   window.AI?.snapshot?.(); dropPrefetch();
   G.queue.length = 0; clearChoices();
   const author = kind === 'input' && G.author;
@@ -875,7 +875,7 @@ function clearChoices() { $('choices').innerHTML = ''; }
 
 /* ---------- 자동 팝업 ---------- */
 function openPopup(it) {
-  G.popup = true;
+  // 창은 떠 있어도 막지 않는다: 무시하고 터치로 진행·직접 입력·가만히 모두 가능 (창은 그때 닫힘)
   const w = $('popup'); w.hidden = false;
   w.firstElementChild.className = 'holo win ' + (it.kind || 'info');
   $('popTitle').textContent = it.title;
@@ -967,7 +967,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.6';
+const APP_VER = '6.7';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1208,7 +1208,8 @@ const walkTo = id => myMove(null, id);
 });
 $('stage').prepend($('view')); // 시야 효과는 시야 영역(위쪽) 안에서만, 아래 글은 그대로
 $('story').addEventListener('click', e => {
-  if (G.busy || G.loading || G.popup) return;
+  if (G.busy || G.loading) return;
+  if (!$('popup').hidden) closePopup();
   const hid = exploreMode() && hitScene(e.clientX, e.clientY); // 눌러서 조사는 조사형 이야기에서만
   if (hid) { SFX.click(); objMenu(hid, e.clientX, e.clientY); return; }
   if (G.waiting) { $('act').focus(); return; } // 유저가 직접 판단할 차례: 글을 대신 진행하지 않음
@@ -1237,7 +1238,7 @@ act.addEventListener('keydown', e => {
 });
 $('btnSend').onclick = () => {
   SFX.click();
-  if (!act.value.trim()) { if (!G.busy && !G.loading && !G.popup) step(); return; }
+  if (!act.value.trim()) { if (!G.busy && !G.loading) { closePopup(); step(); } return; }
   if (send(act.value, 'input')) { act.value = ''; autosize(); }
 };
 $('author').addEventListener('change', e => { setAuthor(e.target.checked); SFX.click(); toast(e.target.checked ? '⚡ 작가 개입: 구체적 결과까지 적으면 그대로 확정' : '작가 개입 해제'); });
