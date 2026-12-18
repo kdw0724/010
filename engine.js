@@ -568,11 +568,25 @@ function seeObj(a) {
   const bear = polar(o).a, tgt = a.face && (G.scene || []).find(x => x.id === a.face);
   o.h = tgt ? Math.atan2(tgt.x - o.x, tgt.z - o.z) * 180 / Math.PI
     : { me: bear + 180, away: bear, l: bear - 90, r: bear + 90 }[a.face] ?? prev?.h ?? (o.obj ? 180 : bear + 180);
+  // 곁에 온 인물이 더 가까운 큰 사물(기둥 등)에 가려지면, 그 사물 옆으로 살짝 비켜 세움 (멀리 있는 적의 엄폐는 그대로)
+  if (!o.obj) { const oc = occluder(o); if (oc && polar(o).d < 4.5) { const po = polar(oc), pl = polar(o), side = pl.a >= po.a ? 1 : -1, na = (po.a + side * (oc.half + 9)) * Math.PI / 180; o.x = pl.d * Math.sin(na); o.z = pl.d * Math.cos(na); } }
   const walk = prev && (Math.hypot(prev.x - o.x, prev.z - o.z) > .3 || Math.abs((prev.h ?? 0) - (o.h ?? 0)) > 5), snap = walk ? snapScene() : null;
   if (prev) Object.assign(prev, o); else G.scene.push(o);
   ['obj', 'live'].forEach(t => { const list = G.scene.filter(x => !!x.obj === (t === 'obj')); const cap = t === 'obj' ? 8 : 6; if (list.length > cap) G.scene = G.scene.filter(x => !list.slice(0, list.length - cap).includes(x)); });
   // 이미 보이던 대상이 자리를 옮기면 걸어오듯(거리에 비례한 시간) 이동
   if (walk) { const p0 = snap.get(o.id), dist = p0 ? Math.hypot(p0.x - o.x, p0.z - o.z) : 2; tweenFrom(snap, Math.min(2200, 500 + dist * 280)); } else renderScene();
+}
+// 대상을 가리는 더 가까운 큰 사물(키 1.4m 이상)을 찾음 → { ...사물, half(시야각 절반) }
+function occluder(t) {
+  const pt = polar(t);
+  for (const o of G.scene || []) {
+    if (!o.obj || o === t || o.id === t.id) continue;
+    const [h, w] = SIZE[o.icon] || [1, 1]; if (h < 1.4) continue;
+    const po = polar(o); if (po.d >= pt.d || o.z < .3) continue;
+    const half = Math.atan(w / 2 / po.d) * 180 / Math.PI;
+    if (Math.abs(pt.a - po.a) < half) return { ...o, half };
+  }
+  return null;
 }
 // 주인공 이동: to=대상 id(그 바로 앞·뒤로) 또는 dir=f|b|l|r + m(미터) / 회전: turn dir=l|r|back
 function moveMe(a) {
@@ -621,7 +635,7 @@ function rotateBy(deg) {
 }
 // 이야기 AI에게 보내는 현재 시야 (주인공 기준)
 const POSN = { l: '왼쪽', cl: '왼앞', c: '정면', cr: '오른앞', r: '오른쪽', b: '등 뒤' };
-const sceneText = () => (G.scene || []).map(o => { const p = polar(o); return `${o.label}(${o.id}) ${POSN[posCat(p.a)]} ${p.d.toFixed(0)}m`; }).join(', ') || '(없음)';
+const sceneText = () => (G.scene || []).map(o => { const p = polar(o), oc = !o.obj && occluder(o); return `${o.label}(${o.id}) ${POSN[posCat(p.a)]} ${p.d.toFixed(0)}m${oc ? ` (${oc.label}에 가려 안 보임)` : ''}`; }).join(', ') || '(없음)';
 function renderScene() {
   const el = $('scene'); if (!el) return;
   const W = el.clientWidth || 360, H = el.clientHeight || 240, F = H * .5, FX = W * .6, horizon = H * .62, eye = 1.6;
@@ -884,7 +898,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.9';
+const APP_VER = '5.0';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -974,7 +988,7 @@ const MOCK = {
 <see id="ar" icon="person" label="복면 궁수" dist="mid" pos="r" hostile="1"/>"2층 회랑이다! 놈을 막아라!"
 오른쪽 뒤편에서 다급한 발소리가 다가왔다.
 <see id="pri" icon="person" label="신관" dist="near" pos="r" face="me"/>몸을 잔뜩 웅크린 신관이 기둥 옆으로 미끄러져 들어왔다.
-<see id="pri" dist="near" pos="cr"/>그가 품에서 작은 유리병을 꺼내 손에 쥐여 주었다.
+<see id="pri" dist="near" pos="r"/>그가 품에서 작은 유리병을 꺼내 손에 쥐여 주었다.
 "회복약입니다! 마셔요, 어서!"
 <d>I:POT:회복약(?):+1:신관이 준 병</d>
 <choices>떨리는 손으로 병마개를 뽑아 들이킨다</choices>
