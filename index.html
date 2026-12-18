@@ -54,10 +54,6 @@
 <section id="game" class="screen" hidden>
   <button id="btnHud" aria-label="메뉴 열기/닫기"><svg class="ic"><use href="#i-menu"/></svg></button>
   <header id="hud" class="holo">
-    <div class="hud-top">
-      <div id="bars"></div>
-      <div id="buffs"></div>
-    </div>
     <nav class="hud-btns">
       <button data-panel="status"><svg class="ic"><use href="#i-status"/></svg><span>상태/단서</span></button>
       <button data-panel="skills"><svg class="ic"><use href="#i-bolt"/></svg><span>스킬/도구</span></button>
@@ -81,7 +77,10 @@
 
   <footer id="inputbar" class="holo">
     <div class="ib-row">
-      <span id="willBadge" class="will">WILL 60</span>
+      <div id="power" class="power" role="group" aria-label="행동 강도">
+        <button data-p="1" title="머뭇거리며">1</button><button data-p="2" title="조심스럽게">2</button><button data-p="3" title="평범하게" class="on">3</button><button data-p="4" title="단호하게">4</button><button data-p="5" title="전력으로">5</button>
+        <span id="powerLbl">보통</span>
+      </div>
       <button id="btnBulk" class="mini" hidden>한→외</button>
       <label class="author"><input type="checkbox" id="author"><span>⚡ 작가 개입</span></label>
     </div>

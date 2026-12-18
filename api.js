@@ -60,8 +60,9 @@ function userPrompt(ctx) {
   else {
     const src = ctx.kind === 'choice' ? '승인된 행동 — 현재 스탯과 부상에 맞춰 구체적 동작과 결과를 자연스럽게 묘사' : ctx.kind === 'popup' ? '시스템 창 선택' : '직접 입력';
     lines.push(`[행동 — ${src}] "${ctx.action}"`);
-    if (ctx.judge === 'HIGH') lines.push('[판정 보정] WILL 높음: 극한 집중. 불리한 상황도 기발한 임기응변으로 돌파하는 후한 판정.');
-    if (ctx.judge === 'LOW') lines.push('[판정 보정] WILL 낮음: 보정 감소, 고전한다.');
+    if (ctx.power && ctx.power !== 3) lines.push(`[행동 강도 ${ctx.power}/5] ${{ 1: '머뭇거리며 소극적으로 — 작은 목소리, 망설임, 반쯤만 시도', 2: '조심스럽고 신중하게', 4: '단호하고 적극적으로 — 확신에 찬 말투와 동작', 5: '전력을 다해 격렬하게 — 최대 집중, 감정과 힘을 모두 실음' }[ctx.power]}. 대사의 어조·동작의 세기·주변 반응에 그대로 반영.`);
+    if (ctx.judge === 'HIGH') lines.push('[판정 보정] 전력 + 의지력 충분: 극한 집중. 불리한 상황도 기발한 임기응변으로 돌파하는 후한 판정.');
+    if (ctx.judge === 'LOW') lines.push('[판정 보정] 전력을 쥐어짜지만 의지력이 바닥: 힘이 따라주지 않아 고전한다.');
   }
   lines.push('위 행동 직후 시간대부터 <timeline>을 출력하라.');
   return lines.join('\n\n');

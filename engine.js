@@ -283,13 +283,14 @@ function send(text, kind = 'input') {
   const author = kind === 'input' && G.author;
   addLine(text, author ? 'act author' : 'act');
   let judge = null;
-  if (kind === 'input' && !author && 'WILL' in G.st) {
-    const w = G.st.WILL;
-    if (w >= 70) { judge = 'HIGH'; applyCode('S:WILL:-10'); renderHUD(); }
-    else if (w <= 30) judge = 'LOW';
+  const power = kind === 'input' ? G.power : 3;
+  if (power === 5 && !author && 'WILL' in G.st) { // 전력: 의지력 소모 판정
+    judge = G.st.WILL >= 50 ? 'HIGH' : 'LOW';
+    applyCode('S:WILL:-10');
   }
+  setPower(3);
   if (author) { $('author').checked = false; setAuthor(false); }
-  request({ kind, action: text, author, judge });
+  request({ kind, action: text, author, judge, power });
   return true;
 }
 
@@ -345,15 +346,17 @@ function applyCode(code) {
 }
 
 /* ---------- HUD ---------- */
-function renderHUD() {
-  const g = GENRES[G.genre];
-  $('bars').innerHTML = g.bars.map(k => {
-    const v = G.st[k] ?? 0, m = MAX[k] || 100;
-    return `<div class="bar b-${k}"><span>${LABEL[k]}</span><i><b style="width:${Math.min(100, v / m * 100)}%"></b></i><em>${v}</em></div>`;
-  }).join('');
-  $('buffs').innerHTML = Object.entries(G.buffs).map(([c, v]) => `<span class="chip">${esc(buffName(c))}${v > 1 ? ' ×' + v : ''}</span>`).join('');
-  const w = G.st.WILL ?? 0, wb = $('willBadge');
-  wb.textContent = 'WILL ' + w; wb.className = 'will' + (w >= 70 ? ' hi' : w <= 30 ? ' lo' : '');
+// 상시 표시 없음: 수치는 상태창을 열었을 때만 본다 (호출부 호환용)
+function renderHUD() {}
+
+/* ---------- 행동 강도 1~5 (적극성) ---------- */
+const POWER = { 1: '머뭇', 2: '조심', 3: '보통', 4: '단호', 5: '전력' };
+G.power = 3;
+function setPower(n) {
+  G.power = n;
+  document.querySelectorAll('#power [data-p]').forEach(b => b.classList.toggle('on', +b.dataset.p === n));
+  $('powerLbl').textContent = POWER[n];
+  $('power').dataset.p = n;
 }
 
 function renderChoices(opts) {
@@ -425,8 +428,20 @@ function openPanel(name) {
   $('panTitle').textContent = title;
   $('panBody').innerHTML = fn();
   $('panel').hidden = false; $('panel').dataset.name = name;
-  G.hudPeek = true; SFX.ding();
+  SFX.ding();
+  // 상태창·스킬·인벤토리는 이야기 속 행동: 여는 순간 타임라인에 기록되고 다음 전개에 반영
+  const peek = PEEK[name]?.[G.genre];
+  if (peek && !$('game').hidden) {
+    G.hudPeek = true;
+    if (!G.busy && G.log[G.log.length - 1] !== '▶ ' + peek) addLine(peek, 'act');
+    document.body.classList.remove('hud-open');
+  }
 }
+const PEEK = {
+  status: { vr: '상태창을 열어 확인한다', mystery: '단서 수첩을 펼쳐 본다', talk: '휴대폰 메모를 확인한다' },
+  skills: { vr: '스킬 목록을 띄워 본다', mystery: '가진 도구를 살펴본다', talk: '외워둔 표현을 떠올려 본다' },
+  inv: { vr: '인벤토리를 열어 본다', mystery: '주머니 속 소지품을 뒤적인다', talk: '가방 안을 확인한다' }
+};
 function closePanel() { $('panel').hidden = true; }
 
 $('panBody').addEventListener('click', e => {
@@ -588,6 +603,7 @@ $('story').addEventListener('click', () => {
   if (gate) { gate.classList.remove('nudge'); void gate.offsetWidth; gate.classList.add('nudge'); return; }
   SFX.click(); step();
 });
+document.querySelectorAll('#power [data-p]').forEach(b => b.addEventListener('click', () => { SFX.click(); setPower(+b.dataset.p); }));
 $('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); document.body.classList.toggle('hud-open'); });
 document.querySelectorAll('[data-panel]').forEach(b => b.addEventListener('click', () => openPanel(b.dataset.panel)));
 $('panClose').onclick = closePanel;
