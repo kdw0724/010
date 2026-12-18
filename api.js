@@ -1,7 +1,7 @@
 'use strict';
 /* api.js — OpenRouter 스트리밍 · 프롬프트 조립 · 세이브 슬롯/파일 백업 · Undo 스냅샷 · 원고 추출 */
 const CFG = Object.assign({ key: '', model: 'deepseek/deepseek-v4-flash-0731', dataModel: '', slot: 'slot1', autosave: true, amb: false, vib: false, locTitle: false, approach: false, budget: 3000 }, LS.get('cfg', {}));
-const MODELS = ['deepseek/deepseek-v4-flash-0731', 'deepseek/deepseek-chat', 'nousresearch/hermes-3-llama-3.1-70b', 'mistralai/mistral-large-2411', 'anthropic/claude-haiku-5.5', 'google/gemini-2.5-flash'];
+const MODELS = ['deepseek/deepseek-v4-flash-0731', 'deepseek/deepseek-chat', 'nousresearch/hermes-4-405b', 'mistralai/mistral-large-2411', 'anthropic/claude-haiku-5.5', 'google/gemini-2.5-flash'];
 if (!CFG.dataModel) CFG.dataModel = 'google/gemini-2.5-flash'; // 목록 조회 전 임시값 → 아래 loadModels가 최신 Gemini Flash로 교체
 const AUTO_DATA = !LS.get('cfg', {}).dataModel;
 const saveCfg = () => LS.set('cfg', CFG);
@@ -404,7 +404,7 @@ async function loadModels(force) {
 function fixModels() {
   if (!LIVE?.ids?.length) return;
   const ids = LIVE.ids, old = [CFG.model, CFG.dataModel];
-  CFG.model = pickModel(ids, CFG.model, [/^deepseek\/deepseek-v4-flash/, /^deepseek\/deepseek-chat/, /^deepseek\/deepseek-v\d/, /^deepseek\//, /^nousresearch\/hermes-\d.*70b/, /^nousresearch\/hermes/, /^mistralai\/mistral-large/]);
+  CFG.model = pickModel(ids, CFG.model, [/^deepseek\/deepseek-v4-flash/, /^deepseek\/deepseek-chat/, /^deepseek\/deepseek-v\d/, /^deepseek\//, /^nousresearch\/hermes-4-405b/, /^nousresearch\/hermes/, /^mistralai\/mistral-large/]);
   CFG.dataModel = pickModel(ids, AUTO_DATA && CFG.dataModel === 'google/gemini-2.5-flash' ? '' : CFG.dataModel, [/^google\/gemini-[\d.]+-flash$/, /^google\/gemini-[\d.]+-flash(?!.*(image|lite|tts))/, /^google\/gemini/]);
   if (old[0] !== CFG.model || old[1] !== CFG.dataModel) {
     saveCfg();
