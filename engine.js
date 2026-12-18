@@ -259,7 +259,7 @@ async function request(o) {
     if (!items.length) throw new Error('빈 응답');
     G.queue.push(...items);
     G.loading = false;
-    window.AI?.afterTurn?.();
+    window.AI?.afterTurn?.(raw, ctx);
     step();
   } catch (e) {
     G.loading = false;

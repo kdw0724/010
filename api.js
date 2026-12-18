@@ -1,6 +1,6 @@
 'use strict';
 /* api.js — OpenRouter 스트리밍 · 프롬프트 조립 · 세이브 슬롯/파일 백업 · Undo 스냅샷 · 원고 추출 */
-const CFG = Object.assign({ key: '', model: 'nousresearch/hermes-3-llama-3.1-70b', slot: 'slot1', autosave: true }, LS.get('cfg', {}));
+const CFG = Object.assign({ key: '', model: 'nousresearch/hermes-3-llama-3.1-70b', dataModel: 'google/gemini-3.8-flash', slot: 'slot1', autosave: true }, LS.get('cfg', {}));
 const MODELS = ['nousresearch/hermes-3-llama-3.1-70b', 'mistralai/mistral-large-2411', 'anthropic/claude-haiku-5.5', 'google/gemini-3.8-flash'];
 const saveCfg = () => LS.set('cfg', CFG);
 const UNDO = [];
@@ -31,9 +31,7 @@ ${laws}
 - <d>코드,코드</d>: 모든 데이터 변화는 초압축 코드로만 기록한다.
   S:스탯:증감(HP/MP/WILL/STR/AGI/SEN/TIME/AFF/FLU) · B:상태이상코드:1(해제 0)
   I:카테고리(SWD/ARM/POT/KEY/TOL/CLU/ETC):이름:증감:옵션 · K:스킬명:등급:효과
-  L:ID:장소명:TER01~05:ATM01~04:DY/NT_CL/RN · P:ID:사건명:EVT01~10:ST_PEN/ACT/CMP/IGN/ALT:RES_VIC/DEF/KIL/SAV
-  N:ID:이름:생존1/0:MBTI:에니어-T01~20:ENV01~15:R00~15 · F:ID:세력명:FAC01~05:평판-100~100:ATT_NEU/ALY/WNT
-  사전에 없는 새 트라우마/환경/사건유형/상태이상이 생기면 DICT:새코드:뜻 을 함께 출력한다.
+  장소·사건·인물·세력 DB(L/P/N/F) 기록은 별도의 데이터 AI가 담당하므로 출력하지 않는다.
 
 [서술 규칙]
 1. 본문에는 현실 감각, NPC 대사, 물리적 사건만 쓴다. 능력치·스킬 효과·아이템 옵션·데미지 수치·"푸른 창이 떠올랐다" 같은 창 묘사는 절대 쓰지 않는다.
@@ -68,12 +66,12 @@ function userPrompt(ctx) {
 }
 
 /* ---------- OpenRouter ---------- */
-async function callOR(messages, { stream = true, max = 900, onChunk } = {}) {
+async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG.model } = {}) {
   if (!CFG.key) throw new Error('OpenRouter API 키가 없습니다 (⚙ 설정)');
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + CFG.key, 'Content-Type': 'application/json', 'X-Title': 'HoloStory' },
-    body: JSON.stringify({ model: CFG.model, messages, stream, max_tokens: max, temperature: .85 })
+    body: JSON.stringify({ model, messages, stream, max_tokens: max, temperature: model === CFG.dataModel ? .2 : .85 })
   });
   if (!res.ok) {
     let msg = res.status + '';
@@ -206,12 +204,49 @@ window.AI = {
     return out.trim().replace(/^["“]|["”]$/g, '');
   },
   snapshot,
-  afterTurn() {
+  afterTurn(raw, ctx) {
     const n = G.turn % 5 === 0 ? DICT.gc() : 0;
     if (n) addLine(`— 연대기 정리: 종료 데이터 ${n}건 압축 —`, 'sys');
     autosave();
+    if (CFG.key && CFG.dataModel) dataPass(raw, ctx).catch(e => toast('⚠ 데이터 AI: ' + e.message));
   }
 };
+
+/* ---------- 데이터 AI (Gemini): 코드화 · 사전 확장 · 연대기 압축 — 본문 진행과 병렬 ---------- */
+const DATA_SYS = `너는 인터랙티브 소설의 데이터 기록관이다. 새로 일어난 사건을 읽고 세계 DB를 초압축 코드로만 갱신한다. 설명·인사·마크다운 금지, 코드 줄만 출력.
+형식(한 줄에 하나, 변경·신규 항목만, 행 전체를 다시 출력):
+L:ID:장소명:TER01~05:ATM01~04:DY/NT_CL/RN
+P:ID:사건명:EVT01~10:ST_PEN/ST_ACT/ST_CMP/ST_IGN/ST_ALT:RES_VIC/RES_DEF/RES_KIL/RES_SAV(없으면 비움)
+N:ID:이름:생존1/0:MBTI:에니어(예 8w7)-T01~T20:ENV01~15:R00~15  (관계는 주인공 기준)
+F:ID:세력명:FAC01~05:평판-100~100:ATT_NEU/ATT_ALY/ATT_WNT
+기존 ID는 그대로 재사용해 갱신한다. ID는 영문 소문자 짧게.
+기본 사전에 없는 새 트라우마/환경/사건유형/상태이상이 필요하면 새 코드를 만들고 DICT:코드:뜻 을 출력한다.
+변경이 없으면 NONE 만 출력.`;
+
+async function dataPass(raw, ctx) {
+  const turn = G.turn;
+  const text = String(raw || '').replace(/<d>[\s\S]*?<\/d>|<fx[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim();
+  if (!text) return;
+  const db = G.db.map(r => r.join(':')).join('\n') || '(비어 있음)';
+  const dict = Object.entries(G.dict).map(([k, v]) => k + '=' + v).join(', ') || '없음';
+  const out = await callOR([
+    { role: 'system', content: DATA_SYS },
+    { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[현재 DB]\n${db}\n[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
+  ], { stream: false, max: 400, model: CFG.dataModel });
+  if (G.turn < turn) return; // 그 사이 되돌리기됨
+  const codes = out.split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, '')).filter(l => /^(L|P|N|F|DICT):/.test(l));
+  codes.forEach(applyCode);
+  if (codes.length) { toast(`📚 데이터 AI: DB ${codes.length}건 갱신`); autosave(); }
+  if ((G.chronicle || '').length > 700) await compressChronicle();
+}
+
+async function compressChronicle() {
+  const out = await callOR([
+    { role: 'system', content: '너는 소설 연대기 편집자다. 주어진 과거 기록을 시간순 핵심 사건·인물 운명 위주로 400자 이내 한국어 요약 한 단락으로 압축하라. 요약문만 출력.' },
+    { role: 'user', content: G.chronicle }
+  ], { stream: false, max: 400, model: CFG.dataModel });
+  if (out.trim()) { G.chronicle = out.trim(); autosave(); }
+}
 
 /* ---------- 설정 패널 ---------- */
 PANELS.api = ['⚙ 설정 · 세이브', () => {
@@ -219,7 +254,8 @@ PANELS.api = ['⚙ 설정 · 세이브', () => {
   return `
   <form id="apiForm" class="cfg">
     <label>OpenRouter API 키<input class="panel-input" name="key" type="password" value="${esc(CFG.key)}" placeholder="sk-or-..." autocomplete="off"></label>
-    <label>모델<input class="panel-input" name="model" list="models" value="${esc(CFG.model)}"></label>
+    <label>이야기 AI 모델<input class="panel-input" name="model" list="models" value="${esc(CFG.model)}"></label>
+    <label>데이터 AI 모델 (코드화·요약 전담)<input class="panel-input" name="dataModel" list="models" value="${esc(CFG.dataModel)}"></label>
     <datalist id="models">${MODELS.map(m => `<option value="${m}">`).join('')}</datalist>
     <label>세이브 슬롯 이름<input class="panel-input" name="slot" value="${esc(CFG.slot)}"></label>
     <label class="row"><input type="checkbox" name="autosave" ${CFG.autosave ? 'checked' : ''}> 매 턴 자동 저장</label>
@@ -239,7 +275,7 @@ $('panBody').addEventListener('submit', e => {
   if (e.target.id !== 'apiForm') return;
   e.preventDefault();
   const f = new FormData(e.target);
-  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave') });
+  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], dataModel: f.get('dataModel').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave') });
   saveCfg(); toast('설정 저장됨'); SFX.ding();
 });
 $('panBody').addEventListener('change', e => { if (e.target.id === 'restoreIn' && e.target.files[0]) restoreFile(e.target.files[0]); });
