@@ -279,16 +279,14 @@ function send(text, kind = 'input') {
   text = String(text || '').trim();
   if (!text || G.loading || G.busy) return false;
   window.AI?.snapshot?.(); dropPrefetch();
-  const dropped = G.queue.filter(i => !['d', 'fx'].includes(i.t)).length;
   G.queue.length = 0; clearChoices();
-  if (dropped) addLine(`— 미래 ${dropped}줄 폐기 · 타임라인 분기 —`, 'sys');
   const author = kind === 'input' && G.author;
   addLine(text, author ? 'act author' : 'act');
   let judge = null;
   if (kind === 'input' && !author && 'WILL' in G.st) {
     const w = G.st.WILL;
-    if (w >= 70) { judge = 'HIGH'; addLine(`극한 집중 — 후한 판정 (WILL ${w}→${w - 10})`, 'sys'); applyCode('S:WILL:-10'); renderHUD(); }
-    else if (w <= 30) { judge = 'LOW'; addLine(`의지 저하 — 판정 보정 감소 (WILL ${w})`, 'sys'); }
+    if (w >= 70) { judge = 'HIGH'; applyCode('S:WILL:-10'); renderHUD(); }
+    else if (w <= 30) judge = 'LOW';
   }
   if (author) { $('author').checked = false; setAuthor(false); }
   request({ kind, action: text, author, judge });
@@ -554,7 +552,6 @@ function startGame(g) {
   SFX.unlock();
   Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
   enterGame();
-  addLine(`【${GENRES[g].name}】 본문을 터치해 한 줄씩 읽고, 언제든 행동을 입력해 개입하세요.`, 'sys');
   renderHUD();
   request({ kind: 'start', action: null });
 }

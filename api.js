@@ -121,7 +121,7 @@ function applySave(slot, sv) {
   if (s.dict) { G.dict = s.dict; LS.set('dict', G.dict); }
   enterGame();
   log.forEach(t => addLine(t.startsWith('▶ ') ? t.slice(2) : t, t.startsWith('▶ ') ? 'act' : undefined));
-  addLine(`— 💾 ${slot} 불러옴 · 터치하면 이어서 진행 —`, 'sys');
+  toast(`💾 ${slot} 불러옴`);
   UNDO.length = 0; renderHUD(); updateTap();
 }
 function loadSlot(slot) { const sv = allSaves()[slot]; if (!sv) throw new Error('세이브 없음: ' + slot); applySave(slot, sv); }
@@ -210,7 +210,6 @@ window.AI = {
   snapshot,
   afterTurn(raw, ctx) {
     const n = G.turn % 5 === 0 ? DICT.gc() : 0;
-    if (n) addLine(`— 연대기 정리: 종료 데이터 ${n}건 압축 —`, 'sys');
     autosave();
     if (CFG.key && CFG.dataModel) dataPass(raw, ctx).catch(e => toast('⚠ 데이터 AI: ' + e.message));
   }
