@@ -443,3 +443,5 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 body.explore .mv-l, body.explore .mv-r, body.explore.away .mv-home { display: block; }
 .quick { width: min(420px, 92vw); display: grid; gap: 6px; margin: 4px auto 8px; }
 .quick textarea { width: 100%; resize: none; font-size: .88rem; }
+#popBody { white-space: pre-line; }
+#popup { background: rgba(0, 6, 18, .25); }

@@ -253,10 +253,10 @@ function addSay(it) {
   scrollEnd();
 }
 function updateTap() {
-  document.body.classList.toggle('explore', !!G.waiting); document.body.classList.toggle('away', !!G.home);
+  document.body.classList.toggle('explore', !!G.waiting && exploreMode()); document.body.classList.toggle('away', !!G.home);
   const t = $('tap');
   t.classList.toggle('loading', G.loading);
-  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.waiting ? '‹ › 둘러보고 · 대상을 눌러 조사 · 버튼이나 입력으로 행동' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
+  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.waiting ? (exploreMode() ? '‹ › 둘러보고 · 대상을 눌러 조사 · 버튼이나 입력으로 행동' : '▼ 버튼을 고르거나 직접 입력') : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
 
@@ -300,6 +300,8 @@ async function show(it) {
   else if (it.t === 'popup') {
     // 시야를 가리는 창 대신: 경고는 몸의 감각(본문·시야 연출)으로 이미 전달되므로 생략, 나머지는 글 흐름 속 얇은 줄
     if (it.kind === 'warn') { step(); return; }
+    // 시스템 창이 실제로 있는 세계(게임 시스템 등): 글이 아니라 진짜 반투명 창으로 띄움
+    if (typeof sysUI === 'function' && sysUI()) { G.log.push(`[${it.title}] ${it.body.replace(/\n/g, ' / ')}`); openPopup(it); return; }
     const p = document.createElement('p');
     p.className = 'ln win ' + (it.kind || 'info');
     p.innerHTML = `<b>${esc(it.title)}</b>${esc(it.body)}`;
@@ -965,7 +967,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.4';
+const APP_VER = '6.5';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1206,7 +1208,7 @@ const walkTo = id => myMove(null, id);
 });
 $('story').addEventListener('click', e => {
   if (G.busy || G.loading || G.popup) return;
-  const hid = hitScene(e.clientX, e.clientY);
+  const hid = exploreMode() && hitScene(e.clientX, e.clientY); // 눌러서 조사는 조사형 이야기에서만
   if (hid) { SFX.click(); objMenu(hid, e.clientX, e.clientY); return; }
   if (G.waiting) { $('act').focus(); return; } // 유저가 직접 판단할 차례: 글을 대신 진행하지 않음
   const gate = $('choices').querySelector('.gate');
