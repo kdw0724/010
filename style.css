@@ -216,3 +216,14 @@ body.shake #game { animation: shake .42s cubic-bezier(.36, .07, .19, .97); }
 .cfg label.row { display: flex; align-items: center; gap: 8px; }
 .row-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .list li .hbtn { padding: .3em .8em; font-size: .78rem; }
+
+/* 몰입 모드: 상단 HUD는 숨김, 우상단 버튼 하나로 열고 닫기 */
+#game { position: absolute; }
+#hud { display: none; position: absolute; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 56px; z-index: 30; }
+body.hud-open #hud { display: block; animation: holoIn .25s cubic-bezier(.2, .9, .3, 1.2); }
+#btnHud { position: absolute; top: max(8px, env(safe-area-inset-top)); right: 8px; z-index: 31; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; background: rgba(8, 30, 70, .45); border: 1px solid var(--line-dim); color: #a9dcff; opacity: .5; transition: opacity .2s; }
+#btnHud:hover, body.hud-open #btnHud { opacity: 1; box-shadow: var(--glow); }
+#story { padding-top: 52px; }
+.gate { font-size: .95rem; padding: .7em 1.4em; border-color: var(--gold); color: #ffe9bd; background: rgba(255, 210, 122, .1); box-shadow: 0 0 14px rgba(255, 210, 122, .35); }
+.gate.nudge { animation: nudge .4s; }
+@keyframes nudge { 30% { transform: scale(1.08); box-shadow: 0 0 24px var(--gold); } }

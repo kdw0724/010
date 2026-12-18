@@ -152,10 +152,22 @@ function parse(raw) {
   // 태그 밖 텍스트·깨진 태그 → 문장 단위로 분리
   function pushText(t) {
     t = t.replace(/<\/?[a-zA-Z_][^<>]*>?/g, ' ');
-    t.split(/\n+|\s*\|\s*|(?<=[.!?。！？…]["”’」』']?)\s+(?=\S)/)
+    t.split(/\n+|\s*\|\s*/).flatMap(splitSent)
       .map(x => x.trim()).filter(x => x && /[^\s.·…—-]/.test(x))
       .forEach(text => items.push({ t: 'line', text }));
   }
+}
+
+// 문장 분리: 따옴표 안의 대사는 자르지 않음
+function splitSent(t) {
+  const out = []; let buf = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i]; buf += c;
+    if (c === '"') q = !q; else if ('“「『'.includes(c)) q = true; else if ('”」』'.includes(c)) q = false;
+    if (!q && /\s/.test(t[i + 1] || '') && (/[.!?。！？…]/.test(c) || (/["”」』]/.test(c) && /[.!?。！？…]/.test(t[i - 1] || '')))) { out.push(buf); buf = ''; }
+  }
+  out.push(buf);
+  return out;
 }
 
 /* ---------- 본문 렌더 ---------- */
@@ -181,7 +193,7 @@ function addSay(it) {
 function updateTap() {
   const t = $('tap');
   t.classList.toggle('loading', G.loading);
-  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
+  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
 
@@ -252,9 +264,9 @@ function makeCtx(o) {
 }
 function maybePrefetch() {
   if (PF.p || G.loading || G.busy || !G.genre || $('game').hidden) return;
-  if ($('choices').children.length || G.popup) return;
-  if (G.queue.some(i => i.t === 'choices' || (i.t === 'popup' && i.opts.length))) return;
-  const future = G.queue.filter(i => ['line', 'say', 'burst'].includes(i.t)).map(i => i.t === 'burst' ? i.lines.join(' ') : i.text);
+  if (G.queue.some(i => i.t === 'popup' && i.opts.length > 1)) return;
+  const future = G.queue.filter(i => ['line', 'say', 'burst', 'choices'].includes(i.t))
+    .map(i => i.t === 'burst' ? i.lines.join(' ') : i.t === 'choices' ? '▶ ' + i.opts[0] : i.text);
   if (future.length > 2) return;
   const tok = ++PF.tok;
   const ctx = makeCtx({ kind: 'pass', action: null, prefetch: true, hudPeek: false, recent: [...G.log, ...future].slice(-12) });
@@ -348,12 +360,20 @@ function renderHUD() {
 
 function renderChoices(opts) {
   const c = $('choices'); c.innerHTML = '';
-  opts.forEach(t => {
-    const b = document.createElement('button');
-    b.className = 'hbtn choice'; b.textContent = t;
-    b.onclick = () => { SFX.click(); send(t, 'choice'); };
-    c.append(b);
-  });
+  // 행동 승인 버튼은 하나만: 누르면 미리 써둔 전개를 그대로 이어 읽는다
+  const t = opts[0], b = document.createElement('button');
+  b.className = 'hbtn choice gate'; b.textContent = '▶ ' + t;
+  b.onclick = () => { SFX.click(); acceptGate(t); };
+  c.append(b);
+}
+function acceptGate(t) {
+  if (G.busy || G.loading) return;
+  window.AI?.snapshot?.();
+  clearChoices();
+  addLine(t, 'act');
+  if (G.queue.some(i => !['d', 'fx'].includes(i.t))) { step(); return; }
+  if (PF.p) { passTurn(); return; }          // 미리 받은 다음 장면
+  request({ kind: 'choice', action: t });    // 써둔 전개가 없을 때만 새로 생성
 }
 function clearChoices() { $('choices').innerHTML = ''; }
 
@@ -369,7 +389,7 @@ function openPopup(it) {
   (sel ? it.opts : ['확인']).forEach(label => {
     const b = document.createElement('button');
     b.className = 'hbtn'; b.textContent = label;
-    b.onclick = () => { SFX.click(); closePopup(); if (sel) send(label, 'popup'); };
+    b.onclick = () => { SFX.click(); closePopup(); if (it.opts.length > 1) send(label, 'popup'); else if (sel) { addLine(label, 'act'); step(); } };
     o.append(b);
   });
   SFX.ding();
@@ -456,7 +476,7 @@ const MOCK = {
 발밑의 대리석 위로 희미한 빛의 문양이 꺼져 갔다.
 "깨어났군, 이방인."
 흰 로브의 신관이 가볍게 손짓했다.
-<popup_window title="직업 선택" kind="select">당신의 영혼에 맞는 길을 고르십시오.|[전사]|[궁수]|[마법사]</popup_window>
+<popup_window title="직업 선택" kind="select">검을 쥐는 손의 감각이 영혼에 새겨졌다.|[전사]</popup_window>
 <d>L:tmp:빛의 신전:TER02:ATM03:DY_CL,N:pri:신관 엘런:1:INFJ:1w9-T00:ENV03:R02</d></timeline>`,
     `<timeline>신관이 고개를 끄덕이자 제단 위의 촛불이 일제히 흔들렸다.
 <d>K:파워 스트라이크:C:근접 피해 증가,I:SWD:낡은 장검:+1:공격+5,I:POT:하급 회복약:+2:HP+30</d>
@@ -465,7 +485,14 @@ const MOCK = {
 <d>S:HP:-25,B:BLD:1</d>
 <popup_window title="피격 경고" kind="warn">출혈 상태 이상 발생|매 턴 체력이 감소한다</popup_window>
 "습격이다! 이방인을 지켜라!"
-<choices>기둥 뒤로 구른다|화살을 뽑는다|회복약을 마신다</choices></timeline>`,
+<choices>이를 악물고 기둥 뒤로 구른다</choices>
+어깨가 바닥에 부딪히며 몸이 굴렀다.
+두 번째 화살이 방금 있던 자리에 꽂혔다.
+"저기다! 2층 회랑!"
+<choices>회복약을 꺼내 단숨에 들이킨다</choices>
+<d>I:POT:하급 회복약:-1:,S:HP:+20</d>
+쓴맛이 목을 타고 넘어갔다.
+허벅지의 화끈거림이 조금 가라앉았다.</timeline>`,
     `<timeline>검을 쥔 손에 힘이 들어갔다.
 <fx type="slash"/>은빛 궤적이 어둠을 갈랐다.
 복면을 쓴 사내가 비명을 지르며 물러섰다.
@@ -560,8 +587,11 @@ $('btnStart').onclick = () => { SFX.ding(); startGame(selGenre); };
 
 $('story').addEventListener('click', () => {
   if (G.busy || G.loading || G.popup) return;
+  const gate = $('choices').querySelector('.gate');
+  if (gate) { gate.classList.remove('nudge'); void gate.offsetWidth; gate.classList.add('nudge'); return; }
   SFX.click(); step();
 });
+$('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); document.body.classList.toggle('hud-open'); });
 document.querySelectorAll('[data-panel]').forEach(b => b.addEventListener('click', () => openPanel(b.dataset.panel)));
 $('panClose').onclick = closePanel;
 $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePanel(); });
