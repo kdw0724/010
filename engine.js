@@ -203,9 +203,10 @@ function parse(raw) {
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
     else if (tag === 't') { if (body) items.push({ t: 'line', text: body.replace(/<[^>]*>/g, ''), tone: a.tone }); }
+    else if (tag === 'popup_window' && a.off === '1') items.push({ t: 'popoff' });
     else if (tag === 'popup_window') {
       const parts = splitBar(body), opts = parts.filter(p => /^\[.+\]$/.test(p)).map(p => p.slice(1, -1));
-      items.push({ t: 'popup', title: a.title || 'SYSTEM', kind: a.kind || 'info', body: parts.filter(p => !/^\[.+\]$/.test(p)).join('\n'), opts });
+      items.push({ t: 'popup', title: a.title || 'SYSTEM', kind: a.kind || 'info', stay: a.stay === '1', body: parts.filter(p => !/^\[.+\]$/.test(p)).join('\n'), opts });
     }
   }
   pushText(s.slice(last));
@@ -266,6 +267,7 @@ function instant(it) {
   if (it.t === 'fx') { FX.play(it.type, fxPoint(it.a)); return true; }
   if (it.t === 'see') { seeObj(it.a); return true; }
   if (it.t === 'move') { moveMe(it.a); return true; }
+  if (it.t === 'popoff') { closePopup(); return true; }
   if (it.t === 'turn') { turnMe(it.dir); return true; }
   if (it.t === 'look') { lookAt(it.id); return true; }
   if (it.t === 'gone') { faceOff(it.id); G.scene = G.scene.filter(o => o.id !== it.id); renderHUD(); return true; }
@@ -367,7 +369,7 @@ function dropPrefetch() { PF.p = null; PF.tok++; }
 function send(text, kind = 'input') {
   text = String(text || '').trim();
   if (!text || G.loading || G.busy) return false;
-  G.waiting = false; closePopup();
+  G.waiting = false; if (!G.popStay) closePopup();
   window.AI?.snapshot?.(); dropPrefetch();
   G.queue.length = 0; clearChoices();
   const author = kind === 'input' && G.author;
@@ -875,22 +877,23 @@ function clearChoices() { $('choices').innerHTML = ''; }
 
 /* ---------- 자동 팝업 ---------- */
 function openPopup(it) {
-  // 창은 떠 있어도 막지 않는다: 무시하고 터치로 진행·직접 입력·가만히 모두 가능 (창은 그때 닫힘)
+  // 창은 떠 있어도 막지 않는다. 확인 버튼 없음: 다음 줄로 넘기면(시간이 흐르면) 닫힘. stay 창은 AI가 off할 때까지 떠서 시야를 가림
+  G.popStay = !!it.stay;
   const w = $('popup'); w.hidden = false;
   w.firstElementChild.className = 'holo win ' + (it.kind || 'info');
   $('popTitle').textContent = it.title;
   $('popBody').textContent = it.body;
   const o = $('popOpts'); o.innerHTML = '';
   const sel = it.opts.length > 0;
-  (sel ? it.opts : ['확인']).forEach(label => {
+  (sel ? it.opts : ['✕']).forEach(label => {
     const b = document.createElement('button');
-    b.className = 'hbtn'; b.textContent = label;
+    b.className = sel ? 'hbtn' : 'hbtn popx'; b.textContent = label;
     b.onclick = () => { SFX.click(); closePopup(); if (it.opts.length > 1) send(label, 'popup'); else if (sel) { addLine(label, 'act'); step(); } };
     o.append(b);
   });
   SFX.ding();
 }
-function closePopup() { $('popup').hidden = true; G.popup = false; updateTap(); }
+function closePopup() { $('popup').hidden = true; G.popup = false; G.popStay = false; updateTap(); }
 
 /* ---------- HUD 패널 (토큰 소모 없음) ---------- */
 const PANELS = {
@@ -967,7 +970,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.7';
+const APP_VER = '6.8';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1209,7 +1212,7 @@ const walkTo = id => myMove(null, id);
 $('stage').prepend($('view')); // 시야 효과는 시야 영역(위쪽) 안에서만, 아래 글은 그대로
 $('story').addEventListener('click', e => {
   if (G.busy || G.loading) return;
-  if (!$('popup').hidden) closePopup();
+  if (!$('popup').hidden && !G.popStay) closePopup(); // 넘기면 시간이 흐르고 창은 닫힘 (stay 창은 유지)
   const hid = exploreMode() && hitScene(e.clientX, e.clientY); // 눌러서 조사는 조사형 이야기에서만
   if (hid) { SFX.click(); objMenu(hid, e.clientX, e.clientY); return; }
   if (G.waiting) { $('act').focus(); return; } // 유저가 직접 판단할 차례: 글을 대신 진행하지 않음
@@ -1238,7 +1241,7 @@ act.addEventListener('keydown', e => {
 });
 $('btnSend').onclick = () => {
   SFX.click();
-  if (!act.value.trim()) { if (!G.busy && !G.loading) { closePopup(); step(); } return; }
+  if (!act.value.trim()) { if (!G.busy && !G.loading) { if (!G.popStay) closePopup(); step(); } return; }
   if (send(act.value, 'input')) { act.value = ''; autosize(); }
 };
 $('author').addEventListener('change', e => { setAuthor(e.target.checked); SFX.click(); toast(e.target.checked ? '⚡ 작가 개입: 구체적 결과까지 적으면 그대로 확정' : '작가 개입 해제'); });
