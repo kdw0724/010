@@ -251,7 +251,8 @@ const DATA_SYS = `너는 인터랙티브 소설의 데이터 기록관이다. �
 형식(한 줄에 하나, 변경·신규 항목만, 행 전체를 다시 출력. ID는 영문 소문자 짧게, 기존 ID 재사용, 주인공 ID는 me):
 L:ID:장소명:TER01~05:ATM01~04:DAWN/DY/DUSK/NT_CL/RN/SN/FG
 P:ID:사건명:EVT01~10:ST_PEN/ST_ACT/ST_CMP/ST_IGN/ST_ALT:RES_VIC/RES_DEF/RES_KIL/RES_SAV(없으면 비움):일차:관련인물ID(a+b):원인사건ID
-N:ID:이름:생존1/0:MBTI:에니어(예 8w7)-T01~T20:ENV01~15:주인공과관계R00~15:호감-100~100:감정EMO01~10:현재목표(짧게):비중A/B/C
+N:ID:이름:생존1/0:MBTI:에니어(예 8w7)-T01~T20:ENV01~15:주인공과관계R00~15:호감-100~100:감정EMO01~10:현재목표(짧게):비중A/B/C:성향AL_LG/NG/CG/LN/TN/CN/LE/NE/CE
+  (성격 칸(MBTI·에니어-트라우마·성향)은 과거 전체가 압축된 '지금'의 성격이다. 사건으로 성격이 바뀌면 NC 기록과 함께 이 칸들을 직접 고쳐 써서, 과거를 다시 읽지 않아도 현재 성격만으로 행동이 결정되게 한다. 예: 배신당한 2w1 → 6w5-T02, AL_NG→AL_TN)
   (비중 A=주연(플롯 핵심·반복 등장) B=조연 C=단역(일회성 행인·병사 등). C는 N 행 하나만, 성격 칸은 비워도 됨. VL·Q·NC는 A/B만. 플롯상 비중이 커지면 C→B→A로 승격)
 F:ID:세력명:FAC01~05:평판-100~100:ATT_NEU/ATT_ALY/ATT_WNT
 FR:세력ID:세력ID:ALY/WAR/TRD/VAS/RIV/NEU/HID/TRC:관계수치-100~100

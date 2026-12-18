@@ -3,7 +3,7 @@
    세계 DB 행 형식 (데이터 AI가 기록, ':' 구분)
    L:ID:장소명:지형:분위기:시간날씨
    P:ID:사건명:유형:상태:결과:일차:관련인물(a+b):원인사건ID
-   N:ID:이름:생존:MBTI:에니어-T:ENV:관계:호감:감정:목표:비중(A주연·B조연·C단역)
+   N:ID:이름:생존:MBTI:에니어-T:ENV:관계:호감:감정:목표:비중(A주연·B조연·C단역):성향AL_xx
    F:ID:세력명:성향:평판:태도
    FR:세력A:세력B:관계:수치          세력 간 관계
    NR:인물A:인물B:관계:호감           인물 간 관계(주인공 제외)
@@ -37,6 +37,7 @@ const DICT = (() => {
     EMO01: '평온', EMO02: '기쁨', EMO03: '분노', EMO04: '슬픔', EMO05: '공포', EMO06: '불신', EMO07: '호기심', EMO08: '애정', EMO09: '질투', EMO10: '절망',
     PLANT: '심음', HINT: '암시 중', REVEAL: '회수됨',
     V01: '생존', V02: '가족', V03: '명예', V04: '사랑', V05: '돈', V06: '권력', V07: '자유', V08: '신앙', V09: '복수', V10: '지식', V11: '의리', V12: '정의', V13: '쾌락', V14: '안정',
+    AL_LG: '질서 선', AL_NG: '중립 선', AL_CG: '혼돈 선', AL_LN: '질서 중립', AL_TN: '완전 중립', AL_CN: '혼돈 중립', AL_LE: '질서 악', AL_NE: '중립 악', AL_CE: '혼돈 악',
     BLD: '출혈', PSN: '중독', STN: '기절', FRC: '골절', FEAR: '공포', CNF: '혼란', BRN: '화상'
   };
   const LABEL = { L: '장소', P: '사건', N: '인물', F: '세력', FR: '세력관계', NR: '인물관계', NC: '인물변화', FS: '복선', SC: '비밀', PL: '예정서사', TM: '시간', PG: '플롯진행', SS: '현재장면', ME: '주인공', VL: '가치관', Q: '핵심대사', MO: '기억' };
@@ -59,7 +60,7 @@ const DICT = (() => {
         const [alive, mbti, ennea = '', env, rel, aff, emo, goal] = x, [en, tr] = ennea.split('-');
         const tier = { A: '주연', B: '조연', C: '단역' }[x[8]] || '', now = +((G.db.find(q => q[0] === 'TM') || [])[1] || 0), met = (G.met || {})[a], gap = met && now - met >= 2 ? ` / 마지막 만남 ${now - met}일 전` : '';
         if (x[8] === 'C') return `단역 ${b}(${alive === '0' ? '사망' : '생존'}): 주인공과 ${get(rel)}${emo ? ' / ' + get(emo) : ''}${goal ? ' / ' + goal : ''}${gap}`;
-        return `${tier ? tier + ' ' : '인물 '}${b}(${alive === '0' ? '사망' : '생존'}): ${mbti || '?'} / 에니어${en || '?'}${tr ? ', ' + get(tr) : ''} / ${get(env)} / 주인공과 ${get(rel)}${aff ? ' 호감 ' + aff : ''}${emo ? ' / ' + get(emo) : ''}${goal ? ' / 목표: ' + goal : ''}${gap}`;
+        return `${tier ? tier + ' ' : '인물 '}${b}(${alive === '0' ? '사망' : '생존'}): ${x[9] ? get(x[9]) + ' / ' : ''}${mbti || '?'} / 에니어${en || '?'}${tr ? ', ' + get(tr) : ''} / ${get(env)} / 주인공과 ${get(rel)}${aff ? ' 호감 ' + aff : ''}${emo ? ' / ' + get(emo) : ''}${goal ? ' / 목표: ' + goal : ''}${gap}`;
       }
       case 'FR': return `세력관계 ${nm('F', a)}↔${nm('F', b)}: ${get(x[0])}${x[1] ? ' ' + x[1] : ''}`;
       case 'NR': return `인물관계 ${nm('N', a)}→${nm('N', b)}: ${get(x[0])}${x[1] ? ' 호감 ' + x[1] : ''}`;
