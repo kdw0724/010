@@ -13,9 +13,9 @@ const icon = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
 
 /* ---------- 상수 ---------- */
 const GENRES = {
-  vr:      { name: 'VR 판타지 게임',   stats: { HP: 100, MP: 60, WILL: 60, STR: 14, AGI: 12, SEN: 10 }, bars: ['HP', 'MP', 'WILL'] },
-  mystery: { name: '미스터리 방탈출',  stats: { HP: 100, WILL: 60, TIME: 60, SEN: 15, AGI: 10 },     bars: ['HP', 'WILL', 'TIME'] },
-  talk:    { name: '외국인 실전 회화', stats: { WILL: 60, AFF: 20, FLU: 30 },                         bars: ['WILL', 'AFF', 'FLU'] }
+  vr:      { name: 'VR 판타지 게임',   stats: { HP: 100, MP: 60, WILL: 60, STR: 14, AGI: 12, SEN: 10 }, bars: ['HP', 'MP', 'WILL'], vitals: 'bar' },
+  mystery: { name: '미스터리 방탈출',  stats: { HP: 100, WILL: 60, TIME: 60, SEN: 15, AGI: 10 },     bars: ['HP', 'WILL', 'TIME'], vitals: 'body' },
+  talk:    { name: '외국인 실전 회화', stats: { WILL: 60, AFF: 20, FLU: 30 },                         bars: ['WILL', 'AFF', 'FLU'], vitals: 'none' }
 };
 const MAX = { HP: 100, MP: 60, WILL: 100, AFF: 100, FLU: 100, TIME: 60 };
 const LABEL = { HP: 'HP', MP: 'MP', WILL: '의지', AFF: '호감', FLU: '유창', TIME: '남은분', STR: '근력', AGI: '민첩', SEN: '감각' };
@@ -130,7 +130,7 @@ const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
 function parse(raw) {
   const items = [];
   const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
-  const re = /<(burst|popup_window|choices|d|say|fx)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  const re = /<(burst|popup_window|choices|d|say|fx|see|gone)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
   let last = 0, m;
   while ((m = re.exec(s))) {
     pushText(s.slice(last, m.index));
@@ -141,6 +141,8 @@ function parse(raw) {
     else if (tag === 'd') { const c = body.split(/[,\n]/).map(x => x.trim()).filter(Boolean); if (c.length) items.push({ t: 'd', codes: c }); }
     else if (tag === 'fx') items.push({ t: 'fx', type: a.type || body });
     else if (tag === 'say') items.push({ t: 'say', text: body, ko: a.ko, hint: a.hint });
+    else if (tag === 'see') items.push({ t: 'see', a });
+    else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'popup_window') {
       const parts = splitBar(body), opts = parts.filter(p => /^\[.+\]$/.test(p)).map(p => p.slice(1, -1));
       items.push({ t: 'popup', title: a.title || 'SYSTEM', kind: a.kind || 'info', body: parts.filter(p => !/^\[.+\]$/.test(p)).join('\n'), opts });
@@ -201,6 +203,8 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 function instant(it) {
   if (it.t === 'd') { it.codes.forEach(applyCode); renderHUD(); return true; }
   if (it.t === 'fx') { FX[it.type]?.(); return true; }
+  if (it.t === 'see') { seeObj(it.a); return true; }
+  if (it.t === 'gone') { G.scene = G.scene.filter(o => o.id !== it.id); renderScene(); return true; }
   return false;
 }
 function drainInstant() { while (G.queue.length && instant(G.queue[0])) G.queue.shift(); }
@@ -337,6 +341,11 @@ function applyCode(code) {
   } else if (k === 'K') {
     const [, name, grade = '', ...eff] = p, s = G.skills.find(x => x.name === name);
     if (s) Object.assign(s, { grade, eff: eff.join(':') }); else if (name) G.skills.push({ name, grade, eff: eff.join(':') });
+  } else if (k === 'W') { // 부상 부위 W:LLEG:0~3
+    const v = Math.max(0, Math.min(3, Number(p[2]) || 0));
+    if (v) G.wounds[p[1]] = v; else delete G.wounds[p[1]];
+  } else if (k === 'UI' && p[1] === 'VIT' && ['bar', 'body', 'none'].includes(p[2])) {
+    G.vitals = p[2];
   } else if (k === 'DICT') {
     G.dict[p[1]] = p.slice(2).join(':'); LS.set('dict', G.dict); toast(`사전 등록: ${p[1]}`);
   } else if (DB_LABEL[k] && p[1]) {
@@ -346,8 +355,50 @@ function applyCode(code) {
 }
 
 /* ---------- HUD ---------- */
-// 상시 표시 없음: 수치는 상태창을 열었을 때만 본다 (호출부 호환용)
-function renderHUD() {}
+// 상시 수치 대신: 주인공 시야(실루엣) + 세계관별 신체 표시
+function renderHUD() { renderScene(); renderVitals(); }
+
+/* ---------- 주인공 시야: <see id icon label dist hostile/> ---------- */
+const SIL = ['person', 'wolf', 'beast', 'bird', 'dragon', 'skull', 'slime', 'door', 'chest', 'fire', 'item'];
+function seeObj(a) {
+  if (!a.id) return;
+  const o = { id: a.id, icon: SIL.includes(a.icon) ? a.icon : 'unknown', label: a.label || '??', dist: a.dist || 'mid', hostile: a.hostile === '1' };
+  const i = G.scene.findIndex(x => x.id === o.id);
+  if (i >= 0) G.scene[i] = o; else G.scene.push(o);
+  if (G.scene.length > 6) G.scene.shift();
+  renderScene();
+}
+function renderScene() {
+  const el = $('scene'); if (!el) return;
+  el.innerHTML = (G.scene || []).map(o => {
+    const known = o.label && o.label !== '??';
+    return `<div class="sil ${esc(o.dist)}${o.hostile ? ' hostile' : ''}"><svg><use href="#s-${known || o.icon !== 'unknown' ? esc(o.icon) : 'unknown'}"/></svg><span>${known ? esc(o.label) : '??'}</span></div>`;
+  }).join('');
+}
+
+/* ---------- 신체 표시: bar(게임 HUD) / body(부상 부위) / none ---------- */
+const BODY = {
+  HEAD: '<circle cx="20" cy="9" r="7"/>',
+  TORSO: '<path d="M12 18h16l-1 30H13z"/>',
+  LARM: '<path d="M5 19h6l-1 29H5z"/>',
+  RARM: '<path d="M29 19h6v29h-5z"/>',
+  LLEG: '<path d="M13 49h6.5l-.5 37h-6z"/>',
+  RLEG: '<path d="M20.5 49H27l.5 37h-6z"/>'
+};
+function renderVitals() {
+  const el = $('vitals'); if (!el) return;
+  const mode = G.vitals || 'none';
+  el.className = 'v-' + mode;
+  if (mode === 'bar') {
+    el.innerHTML = ['HP', 'MP'].filter(k => k in G.st).map(k => {
+      const v = G.st[k], m = MAX[k] || 100, r = v / m;
+      return `<div class="vb b-${k}${k === 'HP' && r <= .3 ? ' crit' : ''}"><span>${k}</span><i><b style="width:${Math.min(100, r * 100)}%"></b></i></div>`;
+    }).join('');
+  } else if (mode === 'body') {
+    const hp = G.st.HP ?? 100;
+    el.innerHTML = `<svg viewBox="0 0 40 90" class="${hp <= 30 ? 'crit' : ''}">${Object.entries(BODY).map(([k, d]) => d.replace(/^<(\w+)/, `<$1 class="w${G.wounds?.[k] || 0}"`)).join('')}</svg>`;
+  } else el.innerHTML = '';
+}
 
 /* ---------- 행동 강도 1~5 (적극성) ---------- */
 const POWER = { 1: '머뭇', 2: '조심', 3: '보통', 4: '단호', 5: '전력' };
@@ -487,21 +538,21 @@ const MOCK = {
   vr: () => [
     `<timeline>차가운 석조 신전의 공기가 폐부를 찔렀다.
 발밑의 대리석 위로 희미한 빛의 문양이 꺼져 갔다.
-"깨어났군, 이방인."
+<see id="pri" icon="person" label="신관" dist="near"/>"깨어났군, 이방인."
 흰 로브의 신관이 가볍게 손짓했다.
 <popup_window title="직업 선택" kind="select">검을 쥐는 손의 감각이 영혼에 새겨졌다.|[전사]</popup_window>
 <d>L:tmp:빛의 신전:TER02:ATM03:DY_CL,N:pri:신관 엘런:1:INFJ:1w9-T00:ENV03:R02</d></timeline>`,
     `<timeline>신관이 고개를 끄덕이자 제단 위의 촛불이 일제히 흔들렸다.
 <d>K:파워 스트라이크:C:근접 피해 증가,I:SWD:낡은 장검:+1:공격+5,I:POT:하급 회복약:+2:HP+30</d>
 그때, 신전 기둥 뒤에서 무언가 번뜩였다.
-<fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"윽!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
-<d>S:HP:-25,B:BLD:1</d>
+<see id="ar" icon="person" label="??" dist="far" hostile="1"/><fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"윽!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
+<d>S:HP:-25,B:BLD:1,W:LLEG:2</d>
 <popup_window title="피격 경고" kind="warn">출혈 상태 이상 발생|매 턴 체력이 감소한다</popup_window>
 "습격이다! 이방인을 지켜라!"
 <choices>이를 악물고 기둥 뒤로 구른다</choices>
 어깨가 바닥에 부딪히며 몸이 굴렀다.
 두 번째 화살이 방금 있던 자리에 꽂혔다.
-"저기다! 2층 회랑!"
+<see id="ar" icon="person" label="복면 궁수" dist="mid" hostile="1"/>"저기다! 2층 회랑!"
 <choices>회복약을 꺼내 단숨에 들이킨다</choices>
 <d>I:POT:하급 회복약:-1:,S:HP:+20</d>
 쓴맛이 목을 타고 넘어갔다.
@@ -521,7 +572,7 @@ const MOCK = {
     `<timeline>눈을 뜨자 곰팡이 냄새가 코를 찔렀다.
 사방이 콘크리트 벽인 좁은 방이었다.
 천장의 백열등이 지직거리며 깜빡였다.
-철문 손잡이를 당겼지만 꿈쩍도 하지 않았다.
+<see id="door" icon="door" label="철문" dist="near"/>철문 손잡이를 당겼지만 꿈쩍도 하지 않았다.
 벽면 스피커에서 변조된 목소리가 흘러나왔다.
 "60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."
 <d>L:r01:지하 밀실:TER03:ATM02:NT_CL,P:p01:밀실 탈출:EVT05:ST_ACT:</d>
@@ -532,7 +583,7 @@ const MOCK = {
 <popup_window title="단서 획득" kind="info">찢어진 사진 — 뒷면에 숫자 '4·1·7'|작은 놋쇠 열쇠 — 작은 자물쇠에 맞을 것 같다</popup_window>
 그 순간 발밑의 타일이 덜컥 꺼졌다.
 <burst>딸깍.|바닥이 기울었다.|발목이 틀어졌다.|"악!"</burst>
-<d>S:HP:-15,B:FRC:1,S:TIME:-5</d>
+<d>S:HP:-15,B:FRC:1,S:TIME:-5,W:RLEG:2</d>
 <choices>절뚝이며 벽을 짚는다|사진 숫자를 철문에 입력한다|열쇠 구멍을 찾는다</choices></timeline>`,
     `<timeline>손끝으로 벽을 더듬자 미세한 홈이 느껴졌다.
 <fx type="magic"/>숨겨진 패널 아래로 숫자 다이얼이 드러났다.
@@ -565,7 +616,7 @@ function mockTranslate(ko) {
 /* ---------- 시작/메뉴 ---------- */
 function startGame(g) {
   SFX.unlock();
-  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
+  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
   enterGame();
   renderHUD();
   request({ kind: 'start', action: null });
@@ -611,7 +662,7 @@ $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePa
 $('btnMute').onclick = () => { setMute(!G.muted); SFX.click(); toast(G.muted ? '음소거' : '소리 켬'); };
 $('btnMenu').onclick = () => {
   if (!confirm('시작 화면으로 돌아갈까요? (현재 진행은 저장되지 않습니다)')) return;
-  G.queue.length = 0; $('game').hidden = true; $('start').hidden = false;
+  G.queue.length = 0; dropPrefetch(); document.body.classList.remove('hud-open'); $('game').hidden = true; $('start').hidden = false;
 };
 
 const act = $('act');

@@ -236,3 +236,40 @@ body.hud-open #hud { display: block; animation: holoIn .25s cubic-bezier(.2, .9,
 .power[data-p="4"] button.on { border-color: #ffb340; background: rgba(255, 179, 64, .3); box-shadow: 0 0 12px rgba(255, 179, 64, .5); }
 .power[data-p="5"] button.on { border-color: var(--red); background: rgba(255, 77, 109, .35); box-shadow: 0 0 14px var(--red); }
 #powerLbl { font-size: .72rem; color: var(--muted); margin-left: 4px; min-width: 2.5em; }
+
+/* 주인공 시야 실루엣 */
+#scene { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 10px; right: 58px; z-index: 20; display: flex; align-items: flex-end; gap: 10px; pointer-events: none; min-height: 0; }
+#scene:empty { display: none; }
+#scene:not(:empty) ~ #story { padding-top: 84px; }
+.sil { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #8fe3ff; animation: silIn .5s ease-out; transition: all .4s; }
+@keyframes silIn { from { opacity: 0; transform: translateY(-6px) scale(.8); filter: blur(3px); } }
+.sil svg { fill: currentColor; filter: drop-shadow(0 0 6px currentColor); }
+.sil.far svg { width: 22px; height: 22px; opacity: .55; }
+.sil.mid svg { width: 34px; height: 34px; opacity: .8; }
+.sil.near svg { width: 46px; height: 46px; }
+.sil span { font-size: .66rem; color: #bfdff0; white-space: nowrap; max-width: 80px; overflow: hidden; text-overflow: ellipsis; }
+.sil.hostile { color: #ff5a78; }
+.sil.hostile.near svg { animation: pulse 1.2s infinite; }
+
+/* 신체 표시 (우측 하단) */
+#vitals { align-self: flex-end; margin-right: 4px; pointer-events: none; }
+#vitals.v-none { display: none; }
+#vitals.v-bar { display: grid; gap: 3px; width: 120px; padding: 6px 8px; border-radius: 10px; background: rgba(8, 30, 70, .45); border: 1px solid var(--line-dim); box-shadow: var(--glow); }
+.vb { display: grid; grid-template-columns: 22px 1fr; align-items: center; gap: 4px; font-size: .62rem; color: var(--muted); }
+.vb i { height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.vb b { display: block; height: 100%; background: linear-gradient(90deg, #2aa8ff, #8fe3ff); transition: width .5s; }
+.vb.b-HP b { background: linear-gradient(90deg, #ff3b5c, #ff8aa0); }
+.vb.crit { animation: pulse 1s infinite; }
+#vitals.v-body svg { width: 30px; height: 68px; opacity: .85; }
+#vitals.v-body svg > * { fill: rgba(69, 200, 255, .12); stroke: rgba(120, 220, 255, .55); stroke-width: 1; transition: fill .5s; }
+#vitals.v-body .w1 { fill: rgba(255, 170, 60, .55); }
+#vitals.v-body .w2 { fill: rgba(255, 60, 80, .7); }
+#vitals.v-body .w3 { fill: #ff1f45; animation: pulse 1s infinite; }
+#vitals.v-body svg.crit { filter: drop-shadow(0 0 6px #ff3b5c); }
+#vitals { position: relative; z-index: 5; }
+#vitals.v-body { margin-top: -74px; }
+#vitals.v-bar { margin-top: -46px; }
+#story { padding-bottom: 84px; }
+/* 시야 띠: 본문과 겹치지 않도록 흐름 배치 */
+#scene { position: relative; top: auto; left: auto; right: auto; flex: none; margin: 0 52px 0 6px; min-height: 64px; padding-top: 4px; }
+#scene:not(:empty) ~ #story { padding-top: 8px; }
