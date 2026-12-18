@@ -478,7 +478,7 @@ function renderView() {
 /* ---------- 주인공 시야: <see id icon label dist hostile/> ---------- */
 // 실루엣 라이브러리: 기본 + 데이터 AI가 그려 저장한 것(재사용)
 G.silLib = LS.get('sils', {});
-const hasSil = n => SIL.includes(n) || !!G.silLib[n];
+const hasSil = n => SIL.includes(n) || !!G.silLib[n] || !!document.getElementById('s-' + n);
 function injectSil(name, d) {
   if (document.getElementById('s-' + name)) return;
   const ns = 'http://www.w3.org/2000/svg', sym = document.createElementNS(ns, 'symbol'), path = document.createElementNS(ns, 'path');
@@ -492,12 +492,13 @@ function seeObj(a) {
   if (!a.id) return;
   const icon = String(a.icon || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
   if (icon && !hasSil(icon)) window.AI?.makeSil?.(icon, a.label);
-  const o = { id: a.id, icon: icon || 'unknown', label: a.label || '??', dist: ['far', 'mid', 'near'].includes(a.dist) ? a.dist : 'mid', pos: a.pos || prevPos(a.id), hostile: a.hostile === '1' };
+  const o = { id: a.id, obj: a.kind === 'obj', icon: icon || 'unknown', label: a.label || '??', dist: ['far', 'mid', 'near'].includes(a.dist) ? a.dist : 'mid', pos: a.pos || prevPos(a.id), hostile: a.hostile === '1' };
   const i = G.scene.findIndex(x => x.id === o.id);
   const prev = i >= 0 ? G.scene[i] : null;
   if (opt('approach') && o.hostile && (!prev || prev.dist !== o.dist) && o.dist !== 'far') approach(o.dist);
   if (i >= 0) G.scene[i] = o; else G.scene.push(o);
-  if (G.scene.length > 6) G.scene.shift();
+  // 사물은 최대 5개, 인물·생물은 최대 6개 (오래된 것부터 시야에서 밀려남)
+  ['obj', 'live'].forEach(t => { const list = G.scene.filter(x => !!x.obj === (t === 'obj')); const cap = t === 'obj' ? 5 : 6; if (list.length > cap) G.scene = G.scene.filter(x => !list.slice(0, list.length - cap).includes(x)); });
   renderScene();
 }
 // 방향(pos): l 왼쪽 · cl 왼앞 · c 정면 · cr 오른앞 · r 오른쪽 (없으면 빈 자리에 자동 배치) / 거리(dist): 멀수록 작고 지평선 가까이
@@ -516,7 +517,7 @@ function renderScene() {
     const known = o.label && o.label !== '??';
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     if (!d) { d = document.createElement('div'); d.dataset.id = o.id; el.append(d); }
-    d.className = `sil ${o.dist}${o.hostile ? ' hostile' : ''}`;
+    d.className = `sil ${o.dist}${o.hostile ? ' hostile' : ''}${o.obj ? ' obj' : ''}`;
     d.style.left = Math.min(94, xs[i]) + '%';
     d.innerHTML = `<svg><use href="#s-${hasSil(o.icon) ? esc(o.icon) : 'unknown'}"/></svg><span>${known ? esc(o.label) : '??'}</span>`;
     keep.add(o.id);
@@ -565,7 +566,11 @@ function renderChoices(opts) {
   const t = opts[0], b = document.createElement('button');
   b.className = 'hbtn choice gate'; b.textContent = '▶ ' + t;
   b.onclick = () => { SFX.click(); acceptGate(t); };
-  c.append(b);
+  // 언제든 안 하고 버틸 수 있게: 가만히 있기 = 개입(미리 써둔 전개는 버리고 새로 씀)
+  const s = document.createElement('button');
+  s.className = 'hbtn choice stay'; s.textContent = '… 가만히';
+  s.onclick = () => { SFX.click(); send('아무것도 하지 않고 가만히 상황을 지켜본다', 'stay'); };
+  c.append(b, s);
 }
 function acceptGate(t) {
   if (G.busy || G.loading) return;
@@ -713,28 +718,41 @@ ${S("Oh, and the last train leaves early today. You'd better hurry!", 'あ、今
 }
 const MOCK = {
   vr: () => [
-    `<timeline>차가운 석조 신전의 공기가 폐부를 찔렀다.
-발밑의 대리석 위로 희미한 빛의 문양이 꺼져 갔다.
-<see id="pri" icon="person" label="신관" dist="near" pos="cl"/>"깨어났군, 이방인."
-흰 로브의 신관이 가볍게 손짓했다.
-<popup_window title="직업 선택" kind="select">검을 쥐는 손의 감각이 영혼에 새겨졌다.|[전사]</popup_window>
-<d>L:tmp:빛의 신전:TER02:ATM03:DY_CL,N:pri:신관 엘런:1:INFJ:1w9-T00:ENV03:R02</d></timeline>`,
-    `<timeline>신관이 고개를 끄덕이자 제단 위의 촛불이 일제히 흔들렸다.
-<d>K:파워 스트라이크:C:근접 피해 증가,I:SWD:낡은 장검:+1:공격+5,I:POT:하급 회복약:+2:HP+30</d>
-그때, 신전 기둥 뒤에서 무언가 번뜩였다.
-<see id="ar" icon="person" label="??" dist="far" pos="cr" hostile="1"/><fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"윽!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
+    `<timeline>차가운 돌바닥의 감촉에 눈이 번쩍 뜨였다.
+여기가… 어디지?
+<see id="alt" kind="obj" icon="altar" label="제단" dist="near" pos="c"/>바로 앞에 촛불이 늘어선 돌 제단이 있었다.
+<see id="pl1" kind="obj" icon="pillar" label="기둥" dist="mid" pos="l"/><see id="pl2" kind="obj" icon="pillar" label="기둥" dist="mid" pos="r"/>양옆으로 굵은 석조 기둥이 줄지어 천장을 받치고 있었다.
+<see id="gt" kind="obj" icon="gate" label="큰 문" dist="far" pos="c"/>저 멀리 정면에는 닫힌 거대한 문.
+오른쪽 기둥들 위로는 2층 회랑이 어둡게 이어져 있었다.
+<see id="pri" icon="person" label="??" dist="mid" pos="cl"/>"깨어났군요, 이방인."
+흰 로브를 입은 남자가 다가왔다.
+심장이 쿵쾅거렸다. 꿈이라기엔 돌바닥이 너무 차가웠다.
+<see id="pri" icon="person" label="신관" dist="near" pos="cl"/>"저는 이 신전의 신관 엘런입니다. 놀라셨겠지요."
+<choices>"여, 여기가 어디예요…?" 하고 더듬더듬 묻는다</choices>
+<d>L:L1:빛의 신전:TER02:ATM03:DY_CL,N:N1:신관 엘런:1:INFJ:1w9-T00:ENV03:R02:20:EMO07:이방인 보호:A</d></timeline>`,
+    `<timeline>"빛의 신전입니다. 당신은 신탁에 따라 이곳에 내려온 이방인이지요."
+무슨 말인지 하나도 이해가 되지 않았다.
+신관이 제단 옆에 놓인 낡은 장검을 가리켰다.
+"이방인께선 무기를 손에 쥐면 길이 열린다고 합니다. 억지로 권하진 않겠습니다만."
+<d>I:SWD:낡은 장검:0:</d>
+그때, 오른쪽 기둥 너머 2층 회랑에서 무언가 번뜩였다.
+<see id="ar" icon="person" label="??" dist="far" pos="r" hostile="1"/><fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"으아악!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
 <d>S:HP:-25,B:BLD:1,W:LLEG:2</d><view type="blood"/>뜨거운 것이 허벅지를 타고 흘러내렸다.
-"습격이다! 이방인을 지켜라!"
-<choices>이를 악물고 기둥 뒤로 구른다</choices>
-어깨가 바닥에 부딪히며 몸이 굴렀다.
-두 번째 화살이 방금 있던 자리에 꽂혔다.
-<see id="ar" icon="person" label="복면 궁수" dist="mid" pos="r" hostile="1"/>"저기다! 2층 회랑!"
-<choices>회복약을 꺼내 단숨에 들이킨다</choices>
-<d>I:POT:하급 회복약:-1:,S:HP:+20</d>
-<view type="blood" off="1"/>쓴맛이 목을 타고 넘어갔다.
-허벅지의 화끈거림이 조금 가라앉았다.</timeline>`,
-    `<timeline>검을 쥔 손에 힘이 들어갔다.
-<fx type="slash"/>은빛 궤적이 어둠을 갈랐다.
+머릿속이 하얘졌다. 숨이 제대로 쉬어지지 않았다.
+"습격이다! 이방인, 왼쪽 기둥 뒤로!"
+<choices>울먹이며 왼쪽 기둥 뒤로 기어간다</choices>
+손바닥이 돌바닥에 긁히며 몸을 질질 끌었다.
+<see id="pl1" kind="obj" icon="pillar" label="기둥" dist="near" pos="l"/>두 번째 화살이 방금 있던 자리에 꽂혔다.
+<see id="ar" icon="person" label="복면 궁수" dist="mid" pos="r" hostile="1"/>"2층 회랑이다! 놈을 막아라!"
+<see id="pri" icon="person" label="신관" dist="near" pos="cl"/>신관이 품에서 작은 유리병을 꺼내 던지듯 건넸다.
+"회복약입니다! 마셔요, 어서!"
+<d>I:POT:회복약(?):+1:신관이 준 병</d>
+<choices>떨리는 손으로 병마개를 뽑아 들이킨다</choices>
+<d>I:POT:회복약(?):-1:,S:HP:+20</d>
+<view type="blood" off="1"/>쓰고 비린 맛에 헛구역질이 올라왔다.
+그런데 허벅지의 화끈거림이 거짓말처럼 조금 가라앉았다.</timeline>`,
+    `<timeline>회랑 위에서 쇠붙이가 부딪히는 소리가 났다.
+<fx type="slash"/>신전 기사가 계단을 뛰어올라 궁수에게 검을 휘둘렀다.
 복면을 쓴 사내가 비명을 지르며 물러섰다.
 <d>S:WILL:+5,P:p01:신전 습격:EVT03:ST_ACT:,F:shd:그림자 길드:FAC04:-40:ATT_WNT</d>
 "쳇, 각성자였나."
@@ -782,7 +800,6 @@ async function mockAI(ctx) {
   if (ctx.kind !== 'start') i = 1 + (G.mockIdx++ % (list.length - 1));
   let pre = '';
   if (ctx.hudPeek) pre += '창을 확인하고 손짓으로 닫는 사이, 짧은 시간이 흘렀다.\n';
-  if (ctx.kind === 'pass') pre += '가만히 숨을 고르며 상황을 지켜보았다.\n';
   if (ctx.author) pre += '작가가 못 박은 결과가 그대로 현실이 되었다.\n';
   if (ctx.judge === 'HIGH') pre += '극한의 집중 속에서, 몸이 생각보다 먼저 움직였다.\n';
   if (ctx.judge === 'LOW') pre += '손끝이 떨렸다. 생각처럼 몸이 따라주지 않았다.\n';
@@ -797,6 +814,7 @@ function startGame(g) {
   SFX.unlock();
   Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], ledger: [], met: {}, curLoc: null, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
   enterGame();
+  if (typeof CFG !== 'undefined' && !CFG.key) addLine('체험용 예시 이야기입니다 · ⚙ 설정에 OpenRouter 키를 넣으면 AI가 직접 씁니다', 'sys');
   renderHUD();
   window.AI?.onStart?.();
   request({ kind: 'start', action: null });

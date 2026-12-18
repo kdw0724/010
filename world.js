@@ -45,6 +45,10 @@ const WORLD_STEPS = [
   { id: 'super', q: '초자연', when: isB('호러'), opts: ['확실히 실재', '모호함', '결국 인간의 짓'] },
   // 공통
   { id: 'origin', q: '주인공 출신', when: s => !!s.base, opts: ['그 세계 토박이', '이세계 전이', '빙의', '회귀', '환생', '게임 접속'] },
+  { id: 'meLife', q: '주인공의 원래 삶', when: s => !!s.base, opts: ['평범한 학생', '직장인', '백수·은둔형', '군인·경찰 출신', '운동선수', '의료인', '이 세계 평민', '이 세계 귀족', '이 세계 전사·용병'] },
+  { id: 'meFight', q: '싸움 경험', when: s => !!s.base, opts: ['전혀 없음', '주먹다짐 몇 번', '무술·격투기', '실전 경험자'] },
+  { id: 'meKnow', q: '이 세계에 대한 지식', when: s => !!s.base, opts: ['전혀 모름', '소설·게임으로 조금', '꽤 앎', '미래까지 앎(회귀)'] },
+  { id: 'meMind', q: '주인공 성격', multi: 1, when: s => !!s.base, opts: ['겁 많음', '신중함', '낙천적', '냉정함', '다혈질', '정의감', '이기적', '소심함', '능글맞음', '호기심 많음'] },
   { id: 'gender', q: '주인공 성별', when: s => !!s.base, opts: ['남성', '여성', '지정 안 함'] },
   { id: 'romance', q: '연애 요소', when: s => !!s.base, opts: ['없음', '로맨스', '하렘', '역하렘', '브로맨스'] },
   { id: 'tone', q: '분위기', multi: 1, when: s => !!s.base, opts: ['밝음', '코믹', '모험', '진지', '다크', '잔혹'] }
@@ -54,6 +58,7 @@ const activeSteps = sel => WORLD_STEPS.filter(st => !st.when || st.when(sel));
 function worldText(w = G.world) {
   const sel = w?.sel || {};
   const lines = activeSteps(sel).filter(st => (sel[st.id] || []).length).map(st => `${st.q}: ${sel[st.id].join(', ')}`);
+  if (w?.me?.trim()) lines.push('주인공 이름·특징: ' + w.me.trim());
   if (w?.notes?.trim()) lines.push('특이사항: ' + w.notes.trim());
   return lines.join('\n');
 }
@@ -93,6 +98,8 @@ PANELS.world = ['🌍 세계관 만들기', () => {
   return `<p class="muted">골라서 누르기만 하면 됩니다. 앞에서 고른 것에 따라 다음 질문이 바뀝니다.</p>
   ${steps.map(st => `<h4>${esc(st.q)}${st.multi ? ' <small class="muted">(여러 개)</small>' : ''}</h4>
     <div class="wchips">${st.opts.map(o => `<button class="wchip${(sel[st.id] || []).includes(o) ? ' on' : ''}" data-ws="${st.id}" data-wv="${esc(o)}">${esc(o)}</button>`).join('')}</div>`).join('')}
+  <h4>주인공 이름·나이·특징 (자유 기재)</h4>
+  <textarea class="panel-input wnotes" id="wMe" rows="2" placeholder="예: 한도윤, 24세 편의점 알바생. 겁은 많지만 눈치가 빠르다">${esc(G.world.me || '')}</textarea>
   <h4>특이사항 (자유 기재)</h4>
   <textarea class="panel-input wnotes" id="wNotes" rows="3" placeholder="예: 마나는 달의 위상에 따라 강해진다 / 엘프는 멸종 직전">${esc(G.world.notes || '')}</textarea>
   <div class="row-btns" style="margin-top:10px"><button class="hbtn" data-w="save">저장</button><button class="hbtn" data-w="reset">초기화</button></div>
@@ -115,7 +122,7 @@ $('panBody').addEventListener('click', async e => {
     const cur = sel[id] || [];
     sel[id] = st.multi ? (cur.includes(v) ? cur.filter(x => x !== v) : [...cur, v]) : (cur[0] === v ? [] : [v]);
     if (id === 'base') Object.keys(sel).forEach(k => { if (k !== 'base' && !activeSteps(sel).some(s => s.id === k)) delete sel[k]; });
-    G.world.notes = $('wNotes')?.value ?? G.world.notes;
+    G.world.notes = $('wNotes')?.value ?? G.world.notes; G.world.me = $('wMe')?.value ?? G.world.me;
     SFX.click(); saveWorld();
     const y = $('panBody').scrollTop; openPanel('world'); $('panBody').scrollTop = y;
     return;
@@ -123,7 +130,7 @@ $('panBody').addEventListener('click', async e => {
   const w = e.target.closest('[data-w]');
   if (w) {
     if (w.dataset.w === 'reset') { if (!confirm('세계관 선택을 모두 지울까요?')) return; G.world = { sel: {}, notes: '' }; }
-    else G.world.notes = $('wNotes').value;
+    else { G.world.notes = $('wNotes').value; G.world.me = $('wMe').value; }
     saveWorld(); toast('🌍 세계관 저장됨'); openPanel('world');
     return;
   }

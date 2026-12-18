@@ -368,3 +368,11 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 .ibox .author { margin: 0; align-self: center; }
 .ibox .author span { padding: 3px 7px; }
 .ibox .mini { align-self: center; }
+
+/* 사물·지형 실루엣: 인물보다 차분하게, 바닥에 놓인 느낌 */
+#scene .sil.obj { color: #6f8aa3; }
+#scene .sil.obj svg { filter: none; opacity: .55; }
+#scene .sil.obj span { color: #7d93a8; font-size: .58rem; }
+#scene .sil.obj.near svg { opacity: .45; }
+#choices { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; }
+.choice.stay { font-size: .8rem; padding: .5em .9em; color: #9ab; border-color: #4a5a6a; background: transparent; box-shadow: none; }
