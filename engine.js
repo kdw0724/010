@@ -370,12 +370,11 @@ function send(text, kind = 'input') {
   return true;
 }
 
-// 시야 자동 정리: 전투(적대 대상이 보임) 중이 아니면, 최근 글에서 더 언급되지 않는 사물은 치움 → 필요할 때만 나타나고 난잡해지지 않게
+// 시야 자동 정리(장르 무관 한 가지 기준): 장소가 바뀌면 이전 장소의 사물은 치움. 같은 장소에 있는 동안은 유지
 function tidyScene() {
-  if ((G.scene || []).some(o => o.hostile) || G.genre === 'mystery') return; // 전투·조사(방탈출) 중엔 유지
-  const recent = G.log.slice(-10).join(' ');
+  if (!G.curLoc) return;
   const before = G.scene.length;
-  G.scene = G.scene.filter(o => !o.obj || (o.label && recent.includes(o.label)));
+  G.scene = G.scene.filter(o => !o.obj || !o.loc || o.loc === G.curLoc);
   if (G.scene.length !== before) renderScene();
 }
 async function request(o) {
@@ -567,7 +566,7 @@ function seeObj(a) {
   const icon = String(a.icon || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
   if (icon && !hasSil(icon)) window.AI?.makeSil?.(icon, a.label);
   const prev = (G.scene || []).find(x => x.id === a.id);
-  const o = { id: a.id, obj: a.kind === 'obj' || prev?.obj || false, icon: icon || prev?.icon || 'unknown', label: a.label || prev?.label || '??', hostile: a.hostile === '1' };
+  const o = { id: a.id, loc: G.curLoc || prev?.loc || null, obj: a.kind === 'obj' || prev?.obj || false, icon: icon || prev?.icon || 'unknown', label: a.label || prev?.label || '??', hostile: a.hostile === '1' };
   // 방향·거리를 새로 주면 그 자리로, 안 주면 이전 좌표 유지
   if (a.dist || a.pos || !prev) {
     const p0 = prev ? polar(prev) : { d: 6, a: 0 };
@@ -953,7 +952,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.7';
+const APP_VER = '5.8';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
