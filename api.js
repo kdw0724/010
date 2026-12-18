@@ -20,7 +20,7 @@ function systemPrompt(ctx) {
   return `[최상위 절대 법칙 — 세계의 상식]
 아래 규칙은 이유나 개연성을 따질 필요 없이 태초부터 존재한 100% 당연한 세계의 상식이다. 주인공 외 모든 NPC는 일절 의문이나 위화감 없이 이를 따르며 행동한다.
 ${laws}
-
+${typeof worldText === 'function' && worldText() ? `\n[세계관 — 작가가 고른 기본 설정]\n${worldText()}\n` : ''}${typeof plotText === 'function' && plotText() ? `\n${plotText()}\n` : ''}
 [장르] ${GENRE_RULE[ctx.genre]}${ctx.genre === 'talk' ? ` 외국어: ${LANG_NAME[ctx.lang] || ctx.lang}.` : ''}
 
 [출력 형식 — 반드시 지킬 것]
@@ -109,7 +109,7 @@ async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG
 const SAVES_KEY = 'saves';
 const allSaves = () => LS.get(SAVES_KEY, {});
 function packState() {
-  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals, views: G.views || [] };
+  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals, views: G.views || [], world: G.world, plot: G.plot };
 }
 function saveSlot(silent) {
   if (!G.genre || !G.log.length) return;
@@ -124,6 +124,8 @@ function applySave(slot, sv) {
   Object.assign(G, { genre: sv.genre, st: s.st, buffs: s.buffs, inv: s.inv, skills: s.skills, clues: s.clues, db: s.db, chronicle: s.chronicle, scene: s.scene || [], wounds: s.wounds || {}, vitals: s.vitals || GENRES[sv.genre].vitals, views: s.views || [], lang: s.lang || 'en', turn: s.turn || 0, queue: [], busy: false, loading: false, mockIdx: 0 });
   if (s.laws) { G.laws = s.laws; LS.set('laws', G.laws); }
   if (s.dict) { G.dict = s.dict; LS.set('dict', G.dict); }
+  if (s.world) { G.world = s.world; LS.set('world', G.world); }
+  if (s.plot) { G.plot = s.plot; LS.set('plot', G.plot); }
   enterGame();
   log.forEach(t => addLine(t.startsWith('▶ ') ? t.slice(2) : t, t.startsWith('▶ ') ? 'act' : undefined));
   toast(`💾 ${slot} 불러옴`);
@@ -214,6 +216,10 @@ window.AI = {
     return out.trim().replace(/^["“]|["”]$/g, '');
   },
   snapshot,
+  onStart() { // 새 게임: AI가 만든 전체 플롯은 새로 설계 (작가가 직접 고친 플롯은 유지)
+    if (!G.plot) return;
+    if (G.plot.aiAuto || !G.plot.ai?.trim()) { G.plot.ai = ''; savePlot(); makePlot().then(ok => { if (ok) G.plot.aiAuto = true, savePlot(); }); }
+  },
   async makeSil(icon, label) {
     if (!CFG.key || !CFG.dataModel || makeSil.pending.has(icon)) return;
     makeSil.pending.add(icon);
@@ -305,6 +311,7 @@ const modelOpts = () => (LIVE?.ids || MODELS).filter(id => /hermes|mistral|claud
 PANELS.api = ['⚙ 설정 · 세이브', () => {
   const sv = Object.entries(allSaves()).sort((a, b) => b[1].updated - a[1].updated);
   return `
+  <div class="row-btns"><button class="hbtn" data-a="world">🌍 세계관 만들기</button><button class="hbtn" data-a="plot">📜 플롯 설정</button></div>
   <form id="apiForm" class="cfg">
     <label>OpenRouter API 키<input class="panel-input" name="key" type="password" value="${esc(CFG.key)}" placeholder="sk-or-..." autocomplete="off"></label>
     <label>이야기 AI 모델<input class="panel-input" name="model" list="models" value="${esc(CFG.model)}"></label>
@@ -348,6 +355,7 @@ $('panBody').addEventListener('click', e => {
     const a = b.dataset.a;
     if (a === 'save') { if (!G.genre || !G.log.length) return toast('저장할 진행이 없습니다'); saveSlot(); openPanel('api'); }
     if (a === 'backup') backupFile();
+    if (a === 'world' || a === 'plot') openPanel(a);
     if (a === 'load') { loadSlot(b.dataset.slot); closePanel(); }
     if (a === 'del' && confirm(`${b.dataset.slot} 세이브를 삭제할까요?`)) { deleteSlot(b.dataset.slot); openPanel('api'); }
   } catch (err) { toast('⚠ ' + err.message); }
