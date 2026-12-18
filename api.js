@@ -1,6 +1,6 @@
 'use strict';
-/* api.js — OpenRouter 스트리밍 · 프롬프트 조립 · Neon(game_saves) 저장/불러오기 · Undo 스냅샷 · 원고 추출 */
-const CFG = Object.assign({ key: '', model: 'nousresearch/hermes-3-llama-3.1-70b', neon: '', slot: 'slot1', autosave: true }, LS.get('cfg', {}));
+/* api.js — OpenRouter 스트리밍 · 프롬프트 조립 · 세이브 슬롯/파일 백업 · Undo 스냅샷 · 원고 추출 */
+const CFG = Object.assign({ key: '', model: 'nousresearch/hermes-3-llama-3.1-70b', slot: 'slot1', autosave: true }, LS.get('cfg', {}));
 const MODELS = ['nousresearch/hermes-3-llama-3.1-70b', 'mistralai/mistral-large-2411', 'anthropic/claude-haiku-5.5', 'google/gemini-3.8-flash'];
 const saveCfg = () => LS.set('cfg', CFG);
 const UNDO = [];
@@ -99,57 +99,58 @@ async function callOR(messages, { stream = true, max = 900, onChunk } = {}) {
   return out;
 }
 
-/* ---------- Neon (SQL over HTTP) ---------- */
-async function neon(query, params = []) {
-  if (!CFG.neon) throw new Error('Neon 연결 문자열이 없습니다');
-  const u = new URL(CFG.neon.replace(/^postgres(ql)?:/, 'https:'));
-  const res = await fetch(`https://${u.hostname.replace(/^[^.]+\./, 'api.')}/sql`, {
-    method: 'POST',
-    headers: { 'Neon-Connection-String': CFG.neon, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ query, params })
-  });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error('Neon ' + (j.message || res.status));
-  return j.rows || [];
-}
-const pj = v => (typeof v === 'string' ? JSON.parse(v) : v);
-let tableReady = false;
-async function ensureTable() {
-  if (tableReady) return;
-  await neon(`CREATE TABLE IF NOT EXISTS game_saves (id SERIAL PRIMARY KEY, slot_name TEXT UNIQUE NOT NULL, genre TEXT, compressed_state JSONB, narrative_log JSONB, updated_at TIMESTAMPTZ DEFAULT now())`);
-  tableReady = true;
-}
+/* ---------- 세이브 (이 기기 브라우저 슬롯 + JSON 파일 백업) ---------- */
+const SAVES_KEY = 'saves';
+const allSaves = () => LS.get(SAVES_KEY, {});
 function packState() {
-  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws };
+  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict };
 }
-async function saveNeon(silent) {
+function saveSlot(silent) {
   if (!G.genre || !G.log.length) return;
-  await ensureTable();
-  await neon(`INSERT INTO game_saves (slot_name, genre, compressed_state, narrative_log, updated_at) VALUES ($1,$2,$3::jsonb,$4::jsonb,now())
-    ON CONFLICT (slot_name) DO UPDATE SET genre=EXCLUDED.genre, compressed_state=EXCLUDED.compressed_state, narrative_log=EXCLUDED.narrative_log, updated_at=now()`,
-    [CFG.slot, G.genre, JSON.stringify(packState()), JSON.stringify(G.log)]);
-  if (!silent) toast(`☁ ${CFG.slot} 저장됨`);
+  const all = allSaves();
+  all[CFG.slot] = { genre: G.genre, state: packState(), log: G.log, updated: Date.now() };
+  try { localStorage.setItem(SAVES_KEY, JSON.stringify(all)); } catch { throw new Error('저장 공간 부족 — 💾 파일 백업 후 오래된 슬롯을 지우세요'); }
+  if (!silent) toast(`💾 ${CFG.slot} 저장됨`);
 }
-async function loadNeon(slot) {
-  await ensureTable();
-  const [r] = await neon('SELECT genre, compressed_state, narrative_log FROM game_saves WHERE slot_name=$1', [slot]);
-  if (!r) throw new Error('세이브 없음: ' + slot);
-  const s = pj(r.compressed_state), log = pj(r.narrative_log) || [];
+function applySave(slot, sv) {
+  const s = sv.state, log = sv.log || [];
   CFG.slot = slot; saveCfg();
-  Object.assign(G, { genre: r.genre, st: s.st, buffs: s.buffs, inv: s.inv, skills: s.skills, clues: s.clues, db: s.db, chronicle: s.chronicle, lang: s.lang || 'en', turn: s.turn || 0, queue: [], busy: false, loading: false, mockIdx: 0 });
-  if (s.laws?.length) { G.laws = s.laws; LS.set('laws', G.laws); }
+  Object.assign(G, { genre: sv.genre, st: s.st, buffs: s.buffs, inv: s.inv, skills: s.skills, clues: s.clues, db: s.db, chronicle: s.chronicle, lang: s.lang || 'en', turn: s.turn || 0, queue: [], busy: false, loading: false, mockIdx: 0 });
+  if (s.laws) { G.laws = s.laws; LS.set('laws', G.laws); }
+  if (s.dict) { G.dict = s.dict; LS.set('dict', G.dict); }
   enterGame();
   log.forEach(t => addLine(t.startsWith('▶ ') ? t.slice(2) : t, t.startsWith('▶ ') ? 'act' : undefined));
-  addLine(`— ☁ ${slot} 불러옴 · 터치하면 이어서 진행 —`, 'sys');
+  addLine(`— 💾 ${slot} 불러옴 · 터치하면 이어서 진행 —`, 'sys');
   UNDO.length = 0; renderHUD(); updateTap();
 }
-const listNeon = async () => { await ensureTable(); return neon('SELECT slot_name, genre, updated_at FROM game_saves ORDER BY updated_at DESC LIMIT 20'); };
+function loadSlot(slot) { const sv = allSaves()[slot]; if (!sv) throw new Error('세이브 없음: ' + slot); applySave(slot, sv); }
+function deleteSlot(slot) { const all = allSaves(); delete all[slot]; LS.set(SAVES_KEY, all); }
+function backupFile() {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ saves: allSaves(), laws: G.laws, dict: G.dict }, null, 1)], { type: 'application/json' }));
+  a.download = `holostory_backup_${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('💾 백업 파일 저장');
+}
+function restoreFile(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const j = JSON.parse(r.result);
+      LS.set(SAVES_KEY, Object.assign(allSaves(), j.saves || {}));
+      if (j.laws) { G.laws = j.laws; LS.set('laws', G.laws); }
+      if (j.dict) { G.dict = Object.assign(G.dict, j.dict); LS.set('dict', G.dict); }
+      toast('복원 완료'); openPanel('api');
+    } catch { toast('⚠ 백업 파일 형식 오류'); }
+  };
+  r.readAsText(file);
+}
 
 let saveTimer;
 function autosave() {
-  if (!CFG.neon || !CFG.autosave) return;
+  if (!CFG.autosave) return;
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => saveNeon(true).catch(e => toast('⚠ ' + e.message)), 800);
+  saveTimer = setTimeout(() => { try { saveSlot(true); } catch (e) { toast('⚠ ' + e.message); } }, 500);
 }
 
 /* ---------- Undo 스냅샷 ---------- */
@@ -213,38 +214,44 @@ window.AI = {
 };
 
 /* ---------- 설정 패널 ---------- */
-PANELS.api = ['⚙ 설정 · 세이브', () => `
+PANELS.api = ['⚙ 설정 · 세이브', () => {
+  const sv = Object.entries(allSaves()).sort((a, b) => b[1].updated - a[1].updated);
+  return `
   <form id="apiForm" class="cfg">
     <label>OpenRouter API 키<input class="panel-input" name="key" type="password" value="${esc(CFG.key)}" placeholder="sk-or-..." autocomplete="off"></label>
     <label>모델<input class="panel-input" name="model" list="models" value="${esc(CFG.model)}"></label>
     <datalist id="models">${MODELS.map(m => `<option value="${m}">`).join('')}</datalist>
-    <label>Neon 연결 문자열<input class="panel-input" name="neon" type="password" value="${esc(CFG.neon)}" placeholder="postgresql://user:pass@ep-xxx.region.aws.neon.tech/neondb" autocomplete="off"></label>
-    <label>세이브 슬롯<input class="panel-input" name="slot" value="${esc(CFG.slot)}"></label>
+    <label>세이브 슬롯 이름<input class="panel-input" name="slot" value="${esc(CFG.slot)}"></label>
     <label class="row"><input type="checkbox" name="autosave" ${CFG.autosave ? 'checked' : ''}> 매 턴 자동 저장</label>
     <button class="hbtn">설정 저장</button>
   </form>
-  <h4>Neon 세이브</h4>
-  <div class="row-btns"><button class="hbtn" data-a="save">☁ 지금 저장</button><button class="hbtn" data-a="list">슬롯 목록</button></div>
-  <ul class="list" id="slotList"></ul>
-  <p class="muted">키와 연결 문자열은 이 기기 브라우저에만 저장됩니다.</p>`];
+  <h4>세이브 (이 기기에 저장)</h4>
+  <div class="row-btns">
+    <button class="hbtn" data-a="save">💾 지금 저장</button>
+    <button class="hbtn" data-a="backup">파일로 백업</button>
+    <label class="hbtn">파일에서 복원<input type="file" id="restoreIn" accept=".json,application/json" hidden></label>
+  </div>
+  <ul class="list">${sv.length ? sv.map(([k, v]) => `<li>${icon('scroll')}<b>${esc(k)}</b><span><button class="hbtn" data-a="load" data-slot="${esc(k)}">불러오기</button> <button class="del" data-a="del" data-slot="${esc(k)}" aria-label="삭제">✕</button></span><small>${esc(GENRES[v.genre]?.name || v.genre)} · ${v.log.length}줄 · ${new Date(v.updated).toLocaleString()}</small></li>`).join('') : '<li>세이브 없음</li>'}</ul>
+  <p class="muted">키와 세이브는 이 기기 브라우저에만 저장됩니다. 다른 기기로 옮길 땐 파일 백업 → 복원.</p>`;
+}];
 
 $('panBody').addEventListener('submit', e => {
   if (e.target.id !== 'apiForm') return;
   e.preventDefault();
   const f = new FormData(e.target);
-  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], neon: f.get('neon').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave') });
-  tableReady = false; saveCfg(); toast('설정 저장됨'); SFX.ding();
+  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave') });
+  saveCfg(); toast('설정 저장됨'); SFX.ding();
 });
-$('panBody').addEventListener('click', async e => {
+$('panBody').addEventListener('change', e => { if (e.target.id === 'restoreIn' && e.target.files[0]) restoreFile(e.target.files[0]); });
+$('panBody').addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
   try {
-    if (b.dataset.a === 'save') { if (!G.genre || !G.log.length) return toast('저장할 진행이 없습니다'); await saveNeon(); }
-    if (b.dataset.a === 'list') {
-      const rows = await listNeon();
-      $('slotList').innerHTML = rows.length ? rows.map(r => `<li>${icon('scroll')}<b>${esc(r.slot_name)}</b><button class="hbtn" data-a="load" data-slot="${esc(r.slot_name)}">불러오기</button><small>${esc(GENRES[r.genre]?.name || r.genre)} · ${new Date(r.updated_at).toLocaleString()}</small></li>`).join('') : '<li>세이브 없음</li>';
-    }
-    if (b.dataset.a === 'load') { await loadNeon(b.dataset.slot); closePanel(); }
+    const a = b.dataset.a;
+    if (a === 'save') { if (!G.genre || !G.log.length) return toast('저장할 진행이 없습니다'); saveSlot(); openPanel('api'); }
+    if (a === 'backup') backupFile();
+    if (a === 'load') { loadSlot(b.dataset.slot); closePanel(); }
+    if (a === 'del' && confirm(`${b.dataset.slot} 세이브를 삭제할까요?`)) { deleteSlot(b.dataset.slot); openPanel('api'); }
   } catch (err) { toast('⚠ ' + err.message); }
 });
 
@@ -254,3 +261,6 @@ document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click',
   if (b.dataset.act === 'export') exportTxt();
   if (b.dataset.act === 'api') openPanel('api');
 }));
+
+// 화면에 확정된 줄까지 자동 저장 (터치·선택 직후)
+['story', 'choices', 'popOpts'].forEach(id => $(id).addEventListener('click', () => setTimeout(autosave, 50)));
