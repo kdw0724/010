@@ -981,7 +981,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '7.1';
+const APP_VER = '7.2';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1221,7 +1221,8 @@ const walkTo = id => myMove(null, id);
   b.onclick = e => { e.stopPropagation(); myMove(k); }; $('stage').append(b);
 });
 $('stage').prepend($('view')); // 시야 효과는 시야 영역(위쪽) 안에서만, 아래 글은 그대로
-$('story').addEventListener('click', e => {
+$('stage').addEventListener('click', e => { // 시야(위)·글(아래) 어디를 눌러도 진행
+  if (e.target.closest('button, #sceneNote, #portrait button')) return;
   if (G.busy || G.loading) return;
   if (G.popup) { nudgePop(); return; }
   if (!$('popup').hidden && !G.popStay) closePopup(); // 넘기면 시간이 흐르고 창은 닫힘 (stay 창은 유지)

@@ -339,8 +339,9 @@ body.vw-blur #scene { filter: blur(1.6px); }
   background: linear-gradient(transparent 62%, rgba(69, 200, 255, .05) 63%, transparent 64%); }
 #scene .sil { position: absolute; transform: translate(-50%, -100%); transition: left 1.2s ease, top 1.2s ease, opacity .6s; }
 #scene .sil.far span { opacity: .6; font-size: .6rem; }
-#story { position: absolute !important; inset: 0; z-index: 1; display: flex; flex-direction: column; padding: 8px 12px 18px !important;
-  mask-image: linear-gradient(transparent 0, rgba(0, 0, 0, .05) 40%, #000 62%); -webkit-mask-image: linear-gradient(transparent 0, rgba(0, 0, 0, .05) 40%, #000 62%); }
+/* 위 = 주인공 시야(그림), 아래 = 글. 글이 그림 위로 겹치지 않게 영역을 나눔 */
+#story { position: absolute !important; left: 0; right: 0; bottom: 0; top: 42%; z-index: 1; display: flex; flex-direction: column; padding: 8px 12px 18px !important;
+  mask-image: linear-gradient(transparent 0, #000 28px); -webkit-mask-image: linear-gradient(transparent 0, #000 28px); }
 #lines { margin-top: auto; width: 100%; }
 #tap { flex: none; }
 /* 시스템 창은 화면을 덮지 않고 글 흐름 안의 얇은 홀로그램 줄로 */
@@ -405,7 +406,7 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 #scene.tween .sil, #scene.tween .sil svg { transition: none !important; }
 
 /* 미연시식 클로즈업 (일러스트 자리) */
-#portrait { position: absolute; left: 0; right: 0; top: 0; height: 60%; z-index: 0; overflow: hidden; pointer-events: none; animation: ptIn .45s ease-out; }
+#portrait { position: absolute; left: 0; right: 0; top: 0; height: 42%; z-index: 0; overflow: hidden; pointer-events: none; animation: ptIn .45s ease-out; }
 @keyframes ptIn { from { opacity: 0; transform: translateY(12px) scale(.97); } }
 #portrait .pt-fig { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
 #portrait .pt-fig svg, #portrait .pt-fig img { height: 100%; width: auto; max-width: 92vw; }
