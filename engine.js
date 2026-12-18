@@ -183,7 +183,7 @@ const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
 function parse(raw) {
   const items = [];
   const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
-  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn|look)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
   let last = 0, m;
   while ((m = re.exec(s))) {
     pushText(s.slice(last, m.index));
@@ -197,6 +197,7 @@ function parse(raw) {
     else if (tag === 'see') items.push({ t: 'see', a });
     else if (tag === 'move') items.push({ t: 'move', a });
     else if (tag === 'turn') items.push({ t: 'turn', dir: a.dir || body });
+    else if (tag === 'look') items.push({ t: 'look', id: a.at || body });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
     else if (tag === 't') { if (body) items.push({ t: 'line', text: body.replace(/<[^>]*>/g, ''), tone: a.tone }); }
@@ -263,6 +264,7 @@ function instant(it) {
   if (it.t === 'see') { seeObj(it.a); return true; }
   if (it.t === 'move') { moveMe(it.a); return true; }
   if (it.t === 'turn') { turnMe(it.dir); return true; }
+  if (it.t === 'look') { lookAt(it.id); return true; }
   if (it.t === 'gone') { G.scene = G.scene.filter(o => o.id !== it.id); renderHUD(); return true; }
   if (it.t === 'view') { setView(it.type, it.off); return true; }
   return false;
@@ -589,6 +591,8 @@ function moveMe(a) {
   if (face) rotateBy(polar(face).a);
   tweenFrom(snap);
 }
+// 주인공이 고개·몸을 돌려 대상을 정면에 둠
+function lookAt(id) { const t = (G.scene || []).find(x => x.id === id); if (!t) return; const snap = snapScene(); rotateBy(polar(t).a); tweenFrom(snap, 600); }
 function turnMe(dir) { const snap = snapScene(); rotateBy({ l: -90, r: 90, back: 180, bl: -135, br: 135 }[dir] ?? 0); tweenFrom(snap); }
 // 이동·회전을 0.8초에 걸쳐 부드럽게 (매 프레임 다시 투영)
 // 화면에 보이는 좌표(_x,_z,_h: 움직이는 중간값)와 실제 좌표(x,z,h)를 분리 → 연속 동작이 겹쳐도 엉키지 않음
@@ -880,7 +884,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.8';
+const APP_VER = '4.9';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -987,11 +991,12 @@ const MOCK = {
 <d>S:WILL:+5,P:p01:신전 습격:EVT03:ST_ACT:,F:shd:그림자 길드:FAC04:-40:ATT_WNT</d>
 "쳇, 각성자였나."
 <gone id="ar"/>사내가 연막을 터뜨리고 사라졌다.
-신관이 피 묻은 화살촉을 주워 들었다.
+<look at="pri"/>숨을 몰아쉬며 고개를 돌리자, 신관이 피 묻은 화살촉을 주워 들고 있었다.
+<see id="pri" dist="near" pos="c" face="me"/>그가 내 앞으로 다가와 무릎을 꿇고 눈을 맞췄다.
 "그림자 길드의 문양입니다. 이방인, 염치없지만… 배후를 쫓아 주실 수 있겠습니까?"
 <choices>화살촉을 받아 들고 고개를 끄덕인다</choices></timeline>`,
     // 일부러 태그를 깨뜨린 응답 (Fallback 테스트)
-    `신관이 다가와 상처에 손을 얹었다. 따뜻한 빛이 스며들었다. <d>S:HP:+20,B:BLD:0,DICT:T21:신관 공포증</d><fx type="magic"/> "움직이지 마십시오." <burst>통증이 가라앉았다.|숨이 트였다.
+    `<see id="pri" dist="near" pos="c" face="me"/>신관이 다가와 상처에 손을 얹었다. 따뜻한 빛이 스며들었다. <d>S:HP:+20,B:BLD:0,DICT:T21:신관 공포증</d><fx type="magic"/> "움직이지 마십시오." <burst>통증이 가라앉았다.|숨이 트였다.
 <choices>습격자에 대해 묻는다|신전을 나선다|주변을 살핀다</choices>`
   ],
   mystery: () => [
