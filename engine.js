@@ -372,7 +372,7 @@ function send(text, kind = 'input') {
 
 // 시야 자동 정리: 전투(적대 대상이 보임) 중이 아니면, 최근 글에서 더 언급되지 않는 사물은 치움 → 필요할 때만 나타나고 난잡해지지 않게
 function tidyScene() {
-  if ((G.scene || []).some(o => o.hostile)) return;
+  if ((G.scene || []).some(o => o.hostile) || G.genre === 'mystery') return; // 전투·조사(방탈출) 중엔 유지
   const recent = G.log.slice(-10).join(' ');
   const before = G.scene.length;
   G.scene = G.scene.filter(o => !o.obj || (o.label && recent.includes(o.label)));
@@ -953,7 +953,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.6';
+const APP_VER = '5.7';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1072,7 +1072,8 @@ const MOCK = {
     `<timeline>눈을 뜨자 곰팡이 냄새가 코를 찔렀다.
 사방이 콘크리트 벽인 좁은 방이었다.
 천장의 백열등이 지직거리며 깜빡였다.
-<see id="door" icon="door" label="철문" dist="near"/>철문 손잡이를 당겼지만 꿈쩍도 하지 않았다.
+<see id="door" kind="obj" icon="door" label="철문" dist="mid" pos="c"/><see id="desk" kind="obj" icon="table" label="낡은 책상" dist="near" pos="cl"/><see id="bed" kind="obj" icon="bed" label="철제 침대" dist="mid" pos="l"/><see id="shelf" kind="obj" icon="shelf" label="빈 선반" dist="mid" pos="r"/><see id="spk" kind="obj" icon="speaker" label="스피커" dist="mid" pos="cr"/>정면에 철문, 왼쪽에 철제 침대, 오른쪽 벽엔 빈 선반과 스피커, 그리고 바로 앞에 서랍 달린 낡은 책상.
+철문 손잡이를 당겼지만 꿈쩍도 하지 않았다.
 벽면 스피커에서 변조된 목소리가 흘러나왔다.
 <t tone="shout">"60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."</t>
 <t tone="thought">침착해. 분명 나갈 방법이 있어.</t>
@@ -1150,8 +1151,30 @@ document.querySelectorAll('.genre').forEach(b => b.addEventListener('click', () 
 }));
 $('btnStart').onclick = () => { SFX.ding(); startGame(selGenre); };
 
-$('story').addEventListener('click', () => {
+/* 시야 속 사물·인물을 누르면 행동 메뉴 (살펴본다·다가간다·말을 건다) — 소설을 보기만 하지 않고 직접 조사 */
+function hitScene(x, y) {
+  for (const e of document.elementsFromPoint(x, y)) {
+    const t = e.closest?.('#scene [data-id]'); if (t) return t.dataset.id;
+  }
+  return null;
+}
+// 받침에 따라 을/를 (책상을, 문을, 의자를)
+const eul = w => { const c = String(w).charCodeAt(String(w).length - 1); return w + (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'); };
+function objMenu(id, x, y) {
+  const o = (G.scene || []).find(q => q.id === id); if (!o) return;
+  const name = o.label && o.label !== '??' ? o.label : (o.obj ? '그것' : '저 사람');
+  const acts = o.obj ? [['🔍 살펴본다', `${eul(name)} 자세히 살펴본다`], ['✋ 만져본다', `${eul(name)} 손으로 만져 본다`], ['🚶 다가간다', `${name} 쪽으로 다가간다`]]
+    : [['💬 말을 건다', `${name}에게 말을 건다`], ['👀 살펴본다', `${eul(name)} 유심히 살펴본다`], ['🚶 다가간다', `${name} 쪽으로 다가간다`]];
+  let m = $('objMenu'); if (!m) { m = document.createElement('div'); m.id = 'objMenu'; document.body.append(m); }
+  m.innerHTML = `<b>${esc(name)}</b>` + acts.map(([t, a]) => `<button class="hbtn" data-a="${esc(a)}">${t}</button>`).join('');
+  m.style.left = Math.min(innerWidth - 170, Math.max(8, x - 80)) + 'px'; m.style.top = Math.min(innerHeight - 190, y + 8) + 'px'; m.hidden = false;
+  m.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; e.stopPropagation(); m.hidden = true; SFX.click(); send(b.dataset.a); };
+}
+document.addEventListener('click', e => { const m = $('objMenu'); if (m && !m.hidden && !m.contains(e.target)) m.hidden = true; }, true);
+$('story').addEventListener('click', e => {
   if (G.busy || G.loading || G.popup) return;
+  const hid = hitScene(e.clientX, e.clientY);
+  if (hid) { SFX.click(); objMenu(hid, e.clientX, e.clientY); return; }
   const gate = $('choices').querySelector('.gate');
   if (gate) { gate.classList.remove('nudge'); void gate.offsetWidth; gate.classList.add('nudge'); return; }
   SFX.click(); step();
