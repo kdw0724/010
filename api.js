@@ -44,7 +44,9 @@ ${typeof worldText === 'function' && worldText() ? `\n[세계관 — 작가가 �
 2. 작가로서 주인공의 행동·대사까지 소설 흐름에 맞게 직접 쓴다. 단, 주인공의 의도적 행동은 반드시 <choices>로 승인 지점을 거친 뒤 서술한다. 피할 수 없는 찰나의 사건(기습, 스탯 부족)은 승인 없이 <burst>로 즉시 확정한다. 유저가 직접 입력한 행동은 주인공의 '의도적 시도'로 보고 현실적으로 판정한다.
 3. 단, 부상/상태이상으로 인한 현실적 결과와 비자발적 신체 반응(다리 풀림, 고꾸라짐, "윽!", "악!" 같은 신음)은 현실적으로 묘사한다.
 4. 판정은 현재 스탯·부상 상태를 냉정하게 반영한다.
-5. [활성 DB]의 비밀·복선은 작가만 아는 정보다. 함부로 드러내지 말고 전체 플롯·결말 플롯에 맞는 시점에 암시→회수한다. 인물은 기록된 성격·호감·감정·목표·변화 이력대로 일관되게 행동한다.
+5. [활성 DB]의 비밀·복선은 작가만 아는 정보다. 함부로 드러내지 말고 전체 플롯·결말 플롯에 맞는 시점에 암시→회수한다. 인물은 기록된 성격·판단 기준·호감·감정·목표·변화 이력대로 일관되게 행동한다.
+6. 비중에 맞게 묘사한다: 주연은 내면·말투·변화를 깊게, 조연은 특징 위주로, 단역은 한두 문장으로 스치듯. 단역을 주연처럼 키우지 않는다.
+7. 인물의 기억은 시간이 흐르면 바랜다: '마지막 만남 N일 전'이 길수록 사소한 일은 흐릿하게 기억하고, 단역은 주인공을 잘 알아보지 못할 수 있다. 강한 감정·약속·은혜·원한(핵심 대사·기억)은 오래 남는다.
 
 [현재 상태]
 스탯: ${Object.entries(ctx.stats).map(([k, v]) => k + ' ' + v).join(', ')}
@@ -110,7 +112,7 @@ async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG
 const SAVES_KEY = 'saves';
 const allSaves = () => LS.get(SAVES_KEY, {});
 function packState() {
-  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals, views: G.views || [], world: G.world, plot: G.plot, ledger: G.ledger || [] };
+  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals, views: G.views || [], world: G.world, plot: G.plot, ledger: G.ledger || [], met: G.met || {} };
 }
 function saveSlot(silent) {
   if (!G.genre || !G.log.length) return;
@@ -127,7 +129,7 @@ function applySave(slot, sv) {
   if (s.dict) { G.dict = s.dict; LS.set('dict', G.dict); }
   if (s.world) { G.world = s.world; LS.set('world', G.world); }
   if (s.plot) { G.plot = s.plot; LS.set('plot', G.plot); }
-  G.ledger = s.ledger || [];
+  G.ledger = s.ledger || []; G.met = s.met || {};
   enterGame();
   log.forEach(t => addLine(t.startsWith('▶ ') ? t.slice(2) : t, t.startsWith('▶ ') ? 'act' : undefined));
   toast(`💾 ${slot} 불러옴`);
@@ -249,7 +251,8 @@ const DATA_SYS = `너는 인터랙티브 소설의 데이터 기록관이다. �
 형식(한 줄에 하나, 변경·신규 항목만, 행 전체를 다시 출력. ID는 영문 소문자 짧게, 기존 ID 재사용, 주인공 ID는 me):
 L:ID:장소명:TER01~05:ATM01~04:DAWN/DY/DUSK/NT_CL/RN/SN/FG
 P:ID:사건명:EVT01~10:ST_PEN/ST_ACT/ST_CMP/ST_IGN/ST_ALT:RES_VIC/RES_DEF/RES_KIL/RES_SAV(없으면 비움):일차:관련인물ID(a+b):원인사건ID
-N:ID:이름:생존1/0:MBTI:에니어(예 8w7)-T01~T20:ENV01~15:주인공과관계R00~15:호감-100~100:감정EMO01~10:현재목표(짧게)
+N:ID:이름:생존1/0:MBTI:에니어(예 8w7)-T01~T20:ENV01~15:주인공과관계R00~15:호감-100~100:감정EMO01~10:현재목표(짧게):비중A/B/C
+  (비중 A=주연(플롯 핵심·반복 등장) B=조연 C=단역(일회성 행인·병사 등). C는 N 행 하나만, 성격 칸은 비워도 됨. VL·Q·NC는 A/B만. 플롯상 비중이 커지면 C→B→A로 승격)
 F:ID:세력명:FAC01~05:평판-100~100:ATT_NEU/ATT_ALY/ATT_WNT
 FR:세력ID:세력ID:ALY/WAR/TRD/VAS/RIV/NEU/HID/TRC:관계수치-100~100
 NR:인물ID:인물ID:R00~15:호감-100~100   (주인공 제외 인물 간 관계)
@@ -303,6 +306,9 @@ function applyDataOut(out) {
   codes.forEach(applyCode);
   const hs = lines.filter(l => /^H:/.test(l)).map(l => l.slice(2).trim()).filter(Boolean);
   if (hs.length) G.ledger = [...(G.ledger || []), ...hs];
+  // 인물별 마지막 만남 일차 (기억 바램 계산용)
+  G.met = G.met || {};
+  hs.forEach(h => { const d = +((/D(\d+)/.exec(h) || [])[1] || (G.db.find(r => r[0] === 'TM') || [])[1] || 0); (h.match(/N\d+/g) || []).forEach(id => { G.met[id] = Math.max(G.met[id] || 0, d); }); });
   return codes.length + hs.length;
 }
 

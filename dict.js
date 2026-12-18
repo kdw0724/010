@@ -3,7 +3,7 @@
    세계 DB 행 형식 (데이터 AI가 기록, ':' 구분)
    L:ID:장소명:지형:분위기:시간날씨
    P:ID:사건명:유형:상태:결과:일차:관련인물(a+b):원인사건ID
-   N:ID:이름:생존:MBTI:에니어-T:ENV:관계:호감:감정:목표
+   N:ID:이름:생존:MBTI:에니어-T:ENV:관계:호감:감정:목표:비중(A주연·B조연·C단역)
    F:ID:세력명:성향:평판:태도
    FR:세력A:세력B:관계:수치          세력 간 관계
    NR:인물A:인물B:관계:호감           인물 간 관계(주인공 제외)
@@ -57,7 +57,9 @@ const DICT = (() => {
       case 'F': return `세력 ${b}: ${get(x[0])}, 평판 ${x[1] ?? 0}, ${get(x[2])}`;
       case 'N': {
         const [alive, mbti, ennea = '', env, rel, aff, emo, goal] = x, [en, tr] = ennea.split('-');
-        return `인물 ${b}(${alive === '0' ? '사망' : '생존'}): ${mbti || '?'} / 에니어${en || '?'}${tr ? ', ' + get(tr) : ''} / ${get(env)} / 주인공과 ${get(rel)}${aff ? ' 호감 ' + aff : ''}${emo ? ' / ' + get(emo) : ''}${goal ? ' / 목표: ' + goal : ''}`;
+        const tier = { A: '주연', B: '조연', C: '단역' }[x[8]] || '', now = +((G.db.find(q => q[0] === 'TM') || [])[1] || 0), met = (G.met || {})[a], gap = met && now - met >= 2 ? ` / 마지막 만남 ${now - met}일 전` : '';
+        if (x[8] === 'C') return `단역 ${b}(${alive === '0' ? '사망' : '생존'}): 주인공과 ${get(rel)}${emo ? ' / ' + get(emo) : ''}${goal ? ' / ' + goal : ''}${gap}`;
+        return `${tier ? tier + ' ' : '인물 '}${b}(${alive === '0' ? '사망' : '생존'}): ${mbti || '?'} / 에니어${en || '?'}${tr ? ', ' + get(tr) : ''} / ${get(env)} / 주인공과 ${get(rel)}${aff ? ' 호감 ' + aff : ''}${emo ? ' / ' + get(emo) : ''}${goal ? ' / 목표: ' + goal : ''}${gap}`;
       }
       case 'FR': return `세력관계 ${nm('F', a)}↔${nm('F', b)}: ${get(x[0])}${x[1] ? ' ' + x[1] : ''}`;
       case 'NR': return `인물관계 ${nm('N', a)}→${nm('N', b)}: ${get(x[0])}${x[1] ? ' 호감 ' + x[1] : ''}`;
@@ -83,7 +85,7 @@ const DICT = (() => {
     const recent = G.log.slice(-25).join(' ');
     const seen = r => r[2] && recent.includes(r[2]);
     const locs = G.db.filter(r => r[0] === 'L'), curL = locs.find(r => r[1] === G.curLoc) || locs[locs.length - 1];
-    const who = new Set(G.db.filter(r => r[0] === 'N' && (seen(r) || (G.scene || []).some(o => o.label === r[2]) || (r[3] !== '0' && !['R00', 'R01', ''].includes(r[7] || '')))).map(r => r[1]));
+    const who = new Set(G.db.filter(r => r[0] === 'N' && (seen(r) || (G.scene || []).some(o => o.label === r[2]) || (r[3] !== '0' && r[11] !== 'C' && (r[11] === 'A' || !['R00', 'R01', ''].includes(r[7] || ''))))).map(r => r[1]));
     const facs = new Set(G.db.filter(r => r[0] === 'F' && (r[5] !== 'ATT_NEU' || seen(r))).map(r => r[1]));
     const ncCount = {};
     const rows = G.db.filter(r => {
@@ -173,9 +175,14 @@ const DICT = (() => {
     let rows = filter();
     const budget = (typeof CFG !== 'undefined' && +CFG.budget) || 3000;
     let size = rows.reduce((s, r) => s + decode(r).length + 3, 0);
+    const tierOf = id => (G.db.find(n => n[0] === 'N' && n[1] === id) || [])[11] || 'B';
+    const pick = k => { // 같은 종류 안에서는 단역 → 조연 → 주연 순, 오래된 것부터
+      for (const t of ['C', 'B', 'A']) { const i = rows.findIndex(r => r[0] === k && tierOf(r[1]) === t && !(r[0] === 'PL' && r[5] === 'BROKEN') && !(r[0] === 'MO' && r[4] === '3')); if (i >= 0) return i; }
+      return -1;
+    };
     for (const k of DROP) {
       while (size > budget) {
-        const i = rows.findIndex(r => r[0] === k && !(r[0] === 'PL' && r[5] === 'BROKEN') && !(r[0] === 'MO' && r[4] === '3'));
+        const i = ['N', 'NC', 'Q', 'VL', 'NR'].includes(k) ? pick(k) : rows.findIndex(r => r[0] === k && !(r[0] === 'PL' && r[5] === 'BROKEN') && !(r[0] === 'MO' && r[4] === '3'));
         if (i < 0) break;
         size -= decode(rows[i]).length + 3; rows.splice(i, 1);
       }
@@ -194,6 +201,7 @@ const DICT = (() => {
     G.db = G.db.filter(r => {
       const done = (r[0] === 'P' && ['ST_CMP', 'ST_IGN'].includes(r[4]) && !recent.includes(r[2]))
         || (r[0] === 'N' && r[3] === '0' && ['R00', 'R01', ''].includes(r[7] || '') && !recent.includes(r[2]))
+        || (r[0] === 'N' && r[11] === 'C' && !recent.includes(r[2]) && !(G.scene || []).some(o => o.label === r[2]))
         || (r[0] === 'FS' && r[3] === 'REVEAL')
         || (r[0] === 'PL' && ['DONE', 'ALT'].includes(r[5]) && r._old)
         || (r[0] === 'NC' && r._n > 3)
