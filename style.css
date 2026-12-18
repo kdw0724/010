@@ -422,3 +422,6 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 #portrait .pt-fig svg { fill: #8fa9bf !important; color: #0b1622 !important; filter: none !important; }
 #portrait.hostile .pt-fig svg { fill: #d0687a !important; color: #1a0508 !important; }
 #scene .sil.hostile.near svg { animation: none; }
+
+#scene .place { position: absolute; left: 10px; top: 8px; z-index: 200; font-size: .72rem; color: #9fb6c8; letter-spacing: .02em; max-width: 70%; }
+#scene .place:empty { display: none; }

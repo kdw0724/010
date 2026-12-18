@@ -198,7 +198,7 @@ function parse(raw) {
     else if (tag === 'move') items.push({ t: 'move', a });
     else if (tag === 'turn') items.push({ t: 'turn', dir: a.dir || body });
     else if (tag === 'look') items.push({ t: 'look', id: a.at || body });
-    else if (tag === 'face') items.push({ t: 'face', id: a.id || body, off: a.off === '1' });
+    else if (tag === 'face') items.push({ t: 'face', id: a.id || body, emo: a.emo, off: a.off === '1' });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
     else if (tag === 't') { if (body) items.push({ t: 'line', text: body.replace(/<[^>]*>/g, ''), tone: a.tone }); }
@@ -267,7 +267,7 @@ function instant(it) {
   if (it.t === 'turn') { turnMe(it.dir); return true; }
   if (it.t === 'look') { lookAt(it.id); return true; }
   if (it.t === 'gone') { faceOff(it.id); G.scene = G.scene.filter(o => o.id !== it.id); renderHUD(); return true; }
-  if (it.t === 'face') { if (it.off) faceOff(); else faceOn(it.id); return true; }
+  if (it.t === 'face') { if (it.off) faceOff(); else faceOn(it.id, it.emo); return true; }
   if (it.t === 'view') { setView(it.type, it.off); return true; }
   return false;
 }
@@ -643,6 +643,10 @@ const POSN = { l: '왼쪽', cl: '왼앞', c: '정면', cr: '오른앞', r: '오�
 const sceneText = () => (G.scene || []).map(o => { const p = polar(o), oc = !o.obj && occluder(o); return `${o.label}(${o.id}) ${POSN[posCat(p.a)]} ${p.d.toFixed(0)}m${oc ? ` (${oc.label}에 가려 안 보임)` : ''}`; }).join(', ') || '(없음)';
 function renderScene() {
   const el = $('scene'); if (!el) return;
+  // 배경은 도형으로 채우지 않고 장소 이름·분위기만 글자로 (숲·시장 같은 복잡한 곳)
+  let tag = el.querySelector('.place'); if (!tag) { tag = document.createElement('div'); tag.className = 'place'; el.append(tag); }
+  const L = (G.db || []).find(r => r[0] === 'L' && r[1] === G.curLoc);
+  tag.textContent = L ? [L[2], DICT.get(L[3]), DICT.get(L[4])].filter(Boolean).join(' · ') : '';
   const W = el.clientWidth || 360, H = el.clientHeight || 240, F = H * .5, FX = W * .6, horizon = H * .62, eye = 1.6;
   const keep = new Set();
   (G.scene || []).forEach(o => {
@@ -763,10 +767,10 @@ document.querySelectorAll('symbol[id^="s-"]').forEach(sym => {
 let FACE = null;
 G.silSize = LS.get('silSize', {}); // AI가 새로 그린 대상의 실제 크기(곰은 크게, 쥐는 작게)
 G.portraits = LS.get('portraits', {});
-function faceOn(id) {
+function faceOn(id, emo) {
   const o = (G.scene || []).find(x => x.id === id); if (!o) return;
   FACE = id;
-  const base = SIL_ALIAS[o.icon] || (hasSil(o.icon) ? o.icon : 'person'), img = (G.portraits || {})[o.label];
+  const base = SIL_ALIAS[o.icon] || (hasSil(o.icon) ? o.icon : 'person'), P = G.portraits || {}, img = (emo && P[o.label + ':' + emo]) || P[o.label]; // 표정별 일러스트(이름:표정) 우선
   const box = $('portrait'); box.hidden = false; box.classList.toggle('hostile', !!o.hostile);
   box.querySelector('.pt-fig').innerHTML = img ? `<img src="${esc(img)}" alt="">` : `<svg viewBox="5 -0.5 14 14" preserveAspectRatio="xMidYMin meet"><use href="#s-${esc(base)}"/></svg>`;
   box.querySelector('.pt-name').textContent = o.label && o.label !== '??' ? o.label : '??';
@@ -930,7 +934,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.2';
+const APP_VER = '5.3';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
