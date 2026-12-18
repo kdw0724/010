@@ -441,3 +441,5 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 .mv-l { left: 4px; } .mv-r { right: 4px; }
 .mv-home { top: calc(42% - 30px); left: 50%; transform: translateX(-50%); padding: 3px 12px; font-size: .78rem; border-radius: 12px; }
 body.explore .mv-l, body.explore .mv-r, body.explore.away .mv-home { display: block; }
+.quick { width: min(420px, 92vw); display: grid; gap: 6px; margin: 4px auto 8px; }
+.quick textarea { width: 100%; resize: none; font-size: .88rem; }

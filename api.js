@@ -235,6 +235,7 @@ window.AI = {
   snapshot,
   onStart() { // 새 게임: AI가 만든 전체 플롯은 새로 설계 (작가가 직접 고친 플롯은 유지)
     if (!G.plot) return;
+    if (G.plot.fresh) { delete G.plot.fresh; G.plot.aiAuto = true; savePlot(); return; } // 한 줄 시작으로 방금 만든 플롯은 그대로 사용
     if (G.plot.aiAuto || !G.plot.ai?.trim()) { G.plot.ai = ''; savePlot(); makePlot().then(ok => { if (ok) G.plot.aiAuto = true, savePlot(); }); }
   },
   async makeSil(icon, label) {

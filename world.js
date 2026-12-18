@@ -59,7 +59,7 @@ function worldText(w = G.world) {
   const sel = w?.sel || {};
   const lines = activeSteps(sel).filter(st => (sel[st.id] || []).length).map(st => `${st.q}: ${sel[st.id].join(', ')}`);
   if (w?.me?.trim()) lines.push('주인공 이름·특징: ' + w.me.trim());
-  if (w?.notes?.trim()) lines.push('특이사항: ' + w.notes.trim());
+  if (w?.notes?.trim()) lines.push('세계관·특이사항: ' + w.notes.trim());
   return lines.join('\n');
 }
 function plotText(p = G.plot) {
@@ -148,3 +148,35 @@ $('panBody').addEventListener('click', async e => {
     openPanel('plot');
   }
 });
+
+/* ---------- 한 줄로 새로 시작: 대충 쓴 설명 → AI가 세계관·주인공·플롯을 자세히 만들고 바로 시작 ---------- */
+async function quickStart(idea) {
+  idea = String(idea || '').trim(); if (!idea) { $('quickIdea').focus(); return; }
+  const btn = $('btnQuick'); if (btn.disabled) return;
+  LS.set('quickIdea', idea);
+  let genre = /방탈출|탈출|추리|미스터리|호러|공포|밀실|수수께끼/.test(idea) ? 'mystery' : /회화|영어|일본어|외국어/.test(idea) ? 'talk' : 'vr';
+  const set = j => {
+    G.world = { sel: {}, notes: String(j.world || idea).trim(), me: String(j.me || '').trim() };
+    G.plot = { theme: String(j.theme || '').trim(), ending: String(j.ending || '').trim(), ai: String(j.plot || '').trim(), aiAuto: !j.plot, fresh: !!j.plot };
+    if (['vr', 'mystery', 'talk'].includes(j.mode)) genre = j.mode;
+    saveWorld(); savePlot();
+  };
+  if (typeof CFG === 'undefined' || !CFG.key) { set({}); toast('키가 없어 예시 이야기로 시작합니다 (설명은 세계관에 저장됨)'); startGame(genre); return; }
+  btn.disabled = true; const label = btn.textContent; btn.textContent = '◌ 세계관 만드는 중…';
+  try {
+    const out = await callOR([
+      { role: 'system', content: `너는 인터랙티브 1인칭 소설의 기획자다. 유저가 대충 쓴 설명(오타·반말·짧은 메모 가능)을 존중해 빈 곳을 채워 구체적인 설정을 만든다. 유저가 쓴 내용은 바꾸지 말고 그대로 살린다. 한국어. 아래 JSON 하나만 출력(코드블록 금지):
+{"mode":"vr|mystery|talk","title":"작품 제목","world":"세계관 상세(시대·장소·사회·규칙·위험·분위기, 8~12문장)","me":"주인공(이름·나이·직업·성격·능력과 한계·싸움 경험·이 세계에 대해 아는 정도·원하는 것, 3~5문장)","theme":"유저가 이야기 전체에 걸쳐 원한 요소(없으면 빈 문자열)","ending":"유저가 결말을 지정했을 때만 그 결말(아니면 빈 문자열)","plot":"도입·전개·위기·절정·결말 5단계 전체 플롯(각 1~2문장, 핵심 인물·갈등·복선 포함)","opening":"첫 장면 상황 한 문장"}
+mode: 탐색·추리·탈출·공포 위주면 mystery, 외국어 회화 연습이면 talk, 그 외(모험·전투·일상·로맨스 등) vr.` },
+      { role: 'user', content: idea }
+    ], { stream: false, max: 1600 });
+    const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
+    if (j.opening) j.world = `${j.world || ''}\n첫 장면: ${j.opening}`;
+    if (j.title) j.world = `제목: ${j.title}\n${j.world}`;
+    set(j); toast('🌍 세계관 완성 — 시작합니다');
+  } catch (e) { set({}); toast('⚠ 세계관 자동 생성 실패, 쓴 내용 그대로 시작: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = label; }
+  startGame(genre);
+}
+$('btnQuick').onclick = () => { SFX.ding?.(); quickStart($('quickIdea').value); };
+$('quickIdea').value = LS.get('quickIdea', '');
