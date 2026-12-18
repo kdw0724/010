@@ -604,7 +604,7 @@ function openPanel(name) {
   const [title, fn] = PANELS[name];
   $('panTitle').textContent = title;
   $('panBody').innerHTML = fn();
-  $('panel').hidden = false; $('panel').dataset.name = name;
+  $('panel').hidden = false; $('panel').dataset.name = name; pushOv();
   SFX.ding();
   // 상태창·스킬·인벤토리는 이야기 속 행동: 여는 순간 타임라인에 기록되고 다음 전개에 반영
   const peek = PEEK[name]?.[G.genre];
@@ -619,7 +619,34 @@ const PEEK = {
   skills: { vr: '스킬 목록을 띄워 본다', mystery: '가진 도구를 살펴본다', talk: '외워둔 표현을 떠올려 본다' },
   inv: { vr: '인벤토리를 열어 본다', mystery: '주머니 속 소지품을 뒤적인다', talk: '가방 안을 확인한다' }
 };
-function closePanel() { $('panel').hidden = true; }
+function closePanel() { $('panel').hidden = true; if (history.state?.ov && !POPPING) history.back(); }
+/* 뒤로가기(앱·브라우저): 패널·메뉴가 열려 있으면 그것부터 닫음. 아무것도 없으면 앱 기본 동작(두 번 눌러 종료) */
+let POPPING = false;
+const pushOv = () => { if (!history.state?.ov) history.pushState({ ov: 1 }, ''); };
+window.addEventListener('popstate', () => {
+  POPPING = true;
+  if (!$('panel').hidden) closePanel();
+  else if (document.body.classList.contains('hud-open')) document.body.classList.remove('hud-open');
+  POPPING = false;
+});
+/* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
+let LOADED_VER = null;
+async function checkUpdate() {
+  try {
+    const v = String((await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version);
+    if (LOADED_VER == null) LOADED_VER = v;
+    $('upd').hidden = v === LOADED_VER;
+    if (v !== LOADED_VER) $('upd').textContent = `🔄 새 버전 v${v} 업데이트`;
+  } catch {}
+}
+$('upd').addEventListener('click', async () => {
+  try { if (typeof autosave === 'function' && G.genre) autosave(); } catch {}
+  try { window.Android?.clearCache(); } catch {}
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
+  location.reload();
+});
+checkUpdate(); setInterval(checkUpdate, 5 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 $('panBody').addEventListener('click', e => {
   const d = e.target.closest('[data-del]');
@@ -783,7 +810,7 @@ $('story').addEventListener('click', () => {
   SFX.click(); step();
 });
 document.querySelectorAll('#power [data-p]').forEach(b => b.addEventListener('click', () => { SFX.click(); setPower(+b.dataset.p); }));
-$('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); document.body.classList.toggle('hud-open'); });
+$('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); if (document.body.classList.toggle('hud-open')) pushOv(); else if (history.state?.ov) history.back(); });
 document.querySelectorAll('[data-panel]').forEach(b => b.addEventListener('click', () => openPanel(b.dataset.panel)));
 $('panClose').onclick = closePanel;
 $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePanel(); });
