@@ -86,25 +86,27 @@
     </nav>
   </header>
 
-  <div id="topband" class="empty"><div id="scene" aria-label="주인공 시야"></div><div id="vitals"></div></div>
-  <main id="story" aria-live="polite">
-    <div id="lines"></div>
-    <div id="tap">▼ 터치하여 진행</div>
-  </main>
+  <div id="stage">
+    <div id="scene" aria-label="주인공 시야"></div>
+    <main id="story" aria-live="polite">
+      <div id="lines"></div>
+      <div id="tap">▼ 터치하여 진행</div>
+    </main>
+  </div>
 
   <div id="choices"></div>
 
   <footer id="inputbar" class="holo">
     <div class="ib-row">
-      <div id="power" class="power" role="group" aria-label="행동 강도">
-        <button data-p="1" title="머뭇거리며">1</button><button data-p="2" title="조심스럽게">2</button><button data-p="3" title="평범하게" class="on">3</button><button data-p="4" title="단호하게">4</button><button data-p="5" title="전력으로">5</button>
-        <span id="powerLbl">보통</span>
+      <div class="ibox">
+        <div id="power" class="power" role="group" aria-label="행동 강도" data-p="3">
+          <button data-p="1" title="머뭇거리며">1</button><button data-p="2" title="조심스럽게">2</button><button data-p="3" title="평범하게" class="on">3</button><button data-p="4" title="단호하게">4</button><button data-p="5" title="전력으로">5</button>
+        </div>
+        <textarea id="act" rows="1" placeholder="보통 · 행동·대사" enterkeyhint="send"></textarea>
+        <span id="powerLbl" hidden>보통</span>
+        <button id="btnBulk" class="mini" hidden>한→외</button>
+        <label class="author" title="작가 개입"><input type="checkbox" id="author"><span>⚡</span></label>
       </div>
-      <button id="btnBulk" class="mini" hidden>한→외</button>
-      <label class="author"><input type="checkbox" id="author"><span>⚡ 작가 개입</span></label>
-    </div>
-    <div class="ib-row">
-      <textarea id="act" rows="1" placeholder="행동·대사 입력 (비우고 본문 터치 = 지켜보기)" enterkeyhint="send"></textarea>
       <button id="btnSend" class="send" aria-label="전송"><svg class="ic"><use href="#i-send"/></svg></button>
     </div>
   </footer>

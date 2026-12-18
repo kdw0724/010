@@ -232,7 +232,15 @@ async function show(it) {
   if (it.t === 'line') { const p = addLine(it.text); if (it.tone) p.classList.add('tone-' + it.tone); }
   else if (it.t === 'say') addSay(it);
   else if (it.t === 'choices') renderChoices(it.opts);
-  else if (it.t === 'popup') openPopup(it);
+  else if (it.t === 'popup') {
+    // 시야를 가리는 창 대신: 경고는 몸의 감각(본문·시야 연출)으로 이미 전달되므로 생략, 나머지는 글 흐름 속 얇은 줄
+    if (it.kind === 'warn') { step(); return; }
+    const p = document.createElement('p');
+    p.className = 'ln win ' + (it.kind || 'info');
+    p.innerHTML = `<b>${esc(it.title)}</b>${esc(it.body)}`;
+    $('lines').append(p); G.log.push(`[${it.title}] ${it.body.replace(/\n/g, ' / ')}`); scrollEnd(); SFX.ding();
+    if (it.opts.length) renderChoices(it.opts);
+  }
   else if (it.t === 'burst') {
     // 불가항력 자동 연타: 입력 차단 후 0.3초 간격 확정 출력
     G.busy = true; document.body.classList.add('bursting'); updateTap();
@@ -369,9 +377,7 @@ function applyCode(code) {
 /* ---------- HUD ---------- */
 // 상시 수치 대신: 주인공 시야(실루엣) + 세계관별 신체 표시
 function renderHUD() {
-  renderScene(); renderVitals(); renderView();
-  const band = $('topband');
-  if (band) band.classList.toggle('empty', !(G.scene || []).length && (G.vitals || 'none') === 'none');
+  renderScene(); renderView();
 }
 
 /* ---------- 시야 연출 (<view type=.. off="1"/>) + 상태 자동 연출 ---------- */
@@ -481,11 +487,12 @@ function injectSil(name, d) {
 }
 Object.entries(G.silLib).forEach(([n, d]) => injectSil(n, d));
 const SIL = ['person', 'wolf', 'beast', 'bird', 'dragon', 'skull', 'slime', 'door', 'chest', 'fire', 'item'];
+const prevPos = id => (G.scene || []).find(x => x.id === id)?.pos || '';
 function seeObj(a) {
   if (!a.id) return;
   const icon = String(a.icon || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
   if (icon && !hasSil(icon)) window.AI?.makeSil?.(icon, a.label);
-  const o = { id: a.id, icon: icon || 'unknown', label: a.label || '??', dist: a.dist || 'mid', hostile: a.hostile === '1' };
+  const o = { id: a.id, icon: icon || 'unknown', label: a.label || '??', dist: ['far', 'mid', 'near'].includes(a.dist) ? a.dist : 'mid', pos: a.pos || prevPos(a.id), hostile: a.hostile === '1' };
   const i = G.scene.findIndex(x => x.id === o.id);
   const prev = i >= 0 ? G.scene[i] : null;
   if (opt('approach') && o.hostile && (!prev || prev.dist !== o.dist) && o.dist !== 'far') approach(o.dist);
@@ -493,12 +500,28 @@ function seeObj(a) {
   if (G.scene.length > 6) G.scene.shift();
   renderScene();
 }
+// 방향(pos): l 왼쪽 · cl 왼앞 · c 정면 · cr 오른앞 · r 오른쪽 (없으면 빈 자리에 자동 배치) / 거리(dist): 멀수록 작고 지평선 가까이
+const POSX = { l: 12, cl: 31, c: 50, cr: 69, r: 88 };
 function renderScene() {
   const el = $('scene'); if (!el) return;
-  el.innerHTML = (G.scene || []).map(o => {
+  const used = {};
+  const xs = (G.scene || []).map(o => {
+    let x = POSX[o.pos] ?? [50, 31, 69, 12, 88, 40][Object.keys(used).length % 6];
+    while (used[o.dist + x]) x += 7;
+    used[o.dist + x] = 1; return x;
+  });
+  // 이미 그려진 실루엣은 다시 만들지 않고 위치만 옮겨 다가오고 멀어지는 움직임이 보이게
+  const keep = new Set();
+  (G.scene || []).forEach((o, i) => {
     const known = o.label && o.label !== '??';
-    return `<div class="sil ${esc(o.dist)}${o.hostile ? ' hostile' : ''}"><svg><use href="#s-${hasSil(o.icon) ? esc(o.icon) : 'unknown'}"/></svg><span>${known ? esc(o.label) : '??'}</span></div>`;
-  }).join('');
+    let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
+    if (!d) { d = document.createElement('div'); d.dataset.id = o.id; el.append(d); }
+    d.className = `sil ${o.dist}${o.hostile ? ' hostile' : ''}`;
+    d.style.left = Math.min(94, xs[i]) + '%';
+    d.innerHTML = `<svg><use href="#s-${hasSil(o.icon) ? esc(o.icon) : 'unknown'}"/></svg><span>${known ? esc(o.label) : '??'}</span>`;
+    keep.add(o.id);
+  });
+  el.querySelectorAll('.sil').forEach(d => { if (!keep.has(d.dataset.id)) d.remove(); });
 }
 
 /* ---------- 신체 표시: bar(게임 HUD) / body(부상 부위) / none ---------- */
@@ -532,6 +555,7 @@ function setPower(n) {
   G.power = n;
   document.querySelectorAll('#power [data-p]').forEach(b => b.classList.toggle('on', +b.dataset.p === n));
   $('powerLbl').textContent = POWER[n];
+  $('act').placeholder = `${POWER[n]} · 행동·대사`;
   $('power').dataset.p = n;
 }
 
@@ -691,21 +715,20 @@ const MOCK = {
   vr: () => [
     `<timeline>차가운 석조 신전의 공기가 폐부를 찔렀다.
 발밑의 대리석 위로 희미한 빛의 문양이 꺼져 갔다.
-<see id="pri" icon="person" label="신관" dist="near"/>"깨어났군, 이방인."
+<see id="pri" icon="person" label="신관" dist="near" pos="cl"/>"깨어났군, 이방인."
 흰 로브의 신관이 가볍게 손짓했다.
 <popup_window title="직업 선택" kind="select">검을 쥐는 손의 감각이 영혼에 새겨졌다.|[전사]</popup_window>
 <d>L:tmp:빛의 신전:TER02:ATM03:DY_CL,N:pri:신관 엘런:1:INFJ:1w9-T00:ENV03:R02</d></timeline>`,
     `<timeline>신관이 고개를 끄덕이자 제단 위의 촛불이 일제히 흔들렸다.
 <d>K:파워 스트라이크:C:근접 피해 증가,I:SWD:낡은 장검:+1:공격+5,I:POT:하급 회복약:+2:HP+30</d>
 그때, 신전 기둥 뒤에서 무언가 번뜩였다.
-<see id="ar" icon="person" label="??" dist="far" hostile="1"/><fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"윽!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
-<d>S:HP:-25,B:BLD:1,W:LLEG:2</d><view type="blood"/>
-<popup_window title="피격 경고" kind="warn">출혈 상태 이상 발생|매 턴 체력이 감소한다</popup_window>
+<see id="ar" icon="person" label="??" dist="far" pos="cr" hostile="1"/><fx type="arrow"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"윽!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
+<d>S:HP:-25,B:BLD:1,W:LLEG:2</d><view type="blood"/>뜨거운 것이 허벅지를 타고 흘러내렸다.
 "습격이다! 이방인을 지켜라!"
 <choices>이를 악물고 기둥 뒤로 구른다</choices>
 어깨가 바닥에 부딪히며 몸이 굴렀다.
 두 번째 화살이 방금 있던 자리에 꽂혔다.
-<see id="ar" icon="person" label="복면 궁수" dist="mid" hostile="1"/>"저기다! 2층 회랑!"
+<see id="ar" icon="person" label="복면 궁수" dist="mid" pos="r" hostile="1"/>"저기다! 2층 회랑!"
 <choices>회복약을 꺼내 단숨에 들이킨다</choices>
 <d>I:POT:하급 회복약:-1:,S:HP:+20</d>
 <view type="blood" off="1"/>쓴맛이 목을 타고 넘어갔다.
@@ -715,8 +738,10 @@ const MOCK = {
 복면을 쓴 사내가 비명을 지르며 물러섰다.
 <d>S:WILL:+5,P:p01:신전 습격:EVT03:ST_ACT:,F:shd:그림자 길드:FAC04:-40:ATT_WNT</d>
 "쳇, 각성자였나."
-사내가 연막을 터뜨리고 사라졌다.
-<popup_window title="퀘스트" kind="quest">신전 습격자의 배후를 추적하라.|보상: 경험치, 신전의 신뢰|[수락]|[거절]</popup_window></timeline>`,
+<gone id="ar"/>사내가 연막을 터뜨리고 사라졌다.
+신관이 피 묻은 화살촉을 주워 들었다.
+"그림자 길드의 문양입니다. 이방인, 염치없지만… 배후를 쫓아 주실 수 있겠습니까?"
+<choices>화살촉을 받아 들고 고개를 끄덕인다</choices></timeline>`,
     // 일부러 태그를 깨뜨린 응답 (Fallback 테스트)
     `신관이 다가와 상처에 손을 얹었다. 따뜻한 빛이 스며들었다. <d>S:HP:+20,B:BLD:0,DICT:T21:신관 공포증</d><fx type="magic"/> "움직이지 마십시오." <burst>통증이 가라앉았다.|숨이 트였다.
 <choices>습격자에 대해 묻는다|신전을 나선다|주변을 살핀다</choices>`
@@ -809,7 +834,10 @@ $('story').addEventListener('click', () => {
   if (gate) { gate.classList.remove('nudge'); void gate.offsetWidth; gate.classList.add('nudge'); return; }
   SFX.click(); step();
 });
-document.querySelectorAll('#power [data-p]').forEach(b => b.addEventListener('click', () => { SFX.click(); setPower(+b.dataset.p); }));
+document.querySelectorAll('#power [data-p]').forEach(b => {
+  b.addEventListener('pointerdown', e => e.preventDefault()); // 키보드가 닫히지 않게
+  b.addEventListener('click', () => { SFX.click(); setPower(+b.dataset.p); $('act').focus(); });
+});
 $('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); if (document.body.classList.toggle('hud-open')) pushOv(); else if (history.state?.ov) history.back(); });
 document.querySelectorAll('[data-panel]').forEach(b => b.addEventListener('click', () => openPanel(b.dataset.panel)));
 $('panClose').onclick = closePanel;

@@ -9,7 +9,7 @@ const UNDO = [];
 
 /* ---------- 프롬프트 ---------- */
 const GENRE_RULE = {
-  vr: 'VR 판타지 게임 세계. 스탯/스킬/전투와 메인 플롯이 있다. 직업 선택·퀘스트·감정·피격 경고는 <popup_window>로만 보여준다.',
+  vr: 'VR 판타지 게임 세계. 스탯/스킬/전투와 메인 플롯이 있다. 상태창·스킬창 같은 시스템은 주인공이 직접 불러낼 때만 보인다. 퀘스트는 인물의 부탁·의뢰로 대화 속에서 자연스럽게 생기고, 수락은 주인공의 행동(<choices>)이다. 피격·상태이상은 경고창이 아니라 몸의 감각과 시야로 느낀다.',
   mystery: '미스터리 방탈출. 밀실 단서 조사, 함정 회피, 도구 조합으로 탈출해야 한다. 단서는 I:CLU, 도구는 I:TOL/KEY로 기록하고 시간 소모는 S:TIME으로 깎는다.',
   talk: '외국인 실전 회화 스토리. 상대(NPC)의 모든 대사는 반드시 <say ko="한국어 번역" hint="핵심 표현 = 뜻">외국어 대사</say>로 출력한다. 서술은 한국어. 대화가 잘 통하면 S:AFF/S:FLU를 올린다.'
 };
@@ -27,13 +27,13 @@ ${typeof worldText === 'function' && worldText() ? `\n[세계관 — 작가가 �
 <timeline> 안에 다음 10~16개의 문장/대사 단위를 한 줄에 하나씩 출력한다. 유저는 소설을 읽듯 터치로 넘기며, 미리 써둔 전개를 그대로 승인하며 읽는다.
 - 일반 문장: 그냥 한 줄. NPC 대사는 "큰따옴표".
 - <burst>a|b|c</burst>: 주인공이 반응할 틈 없는 찰나의 연속 사건(기습, 스탯 부족). 결과는 즉시 확정.
-- <popup_window title="제목" kind="info|select|warn|quest">설명|[주인공이 고를 항목 1개]</popup_window>: 시스템 창. 버튼은 소설 흐름상 주인공이 고를 항목 하나만 둔다(정보창은 버튼 생략). 창 등장은 본문에 절대 묘사하지 말고, 창이 뜨기 직전 문장에서 끊는다.
+- <popup_window title="제목" kind="info|select">설명|[주인공이 고를 항목 1개]</popup_window>: 세계에 실제로 존재하는 시스템 창을 주인공이 스스로 열었을 때만 쓴다(드물게). 경고창·퀘스트창 금지: 위험은 감각으로, 의뢰는 인물의 대사로 등장시키고, 맥락 없이 갑자기 띄우지 않는다.
 - <choices>행동 한 줄</choices>: 행동 승인 지점. 주인공이 의도적으로 행동하기 직전에 소설 흐름상 가장 자연스러운 행동 '하나'만 짧게 적고(예: 몸을 날려 화살을 피한다), 바로 다음 줄부터 그 행동의 실행과 결과를 이어서 쓴다. 타임라인당 1~3개. 절대 여러 개를 나열하지 않는다.
 - <fx type="hit|slash|arrow|magic|heal"/>: 화면 이펙트.
-- <see id="영문ID" icon="person|wolf|beast|bird|dragon|skull|slime|door|chest|fire|item" label="이름" dist="far|mid|near" hostile="1"/>: 주인공 시야에 대상이 들어오는 줄 앞에 둔다. 주인공이 정체를 모르면 label="??". 같은 id로 다시 쓰면 거리·이름이 갱신된다. 시야에서 사라지면 <gone id="영문ID"/>. 목록에 없는 대상은 icon에 영어 단어 하나(goblin, knight, cat 등)를 쓴다.
+- <see id="영문ID" icon="person|wolf|beast|bird|dragon|skull|slime|door|chest|fire|item" label="이름" dist="far|mid|near" pos="l|cl|c|cr|r" hostile="1"/>: 주인공 시야에 대상이 들어오는 줄 앞에 둔다. pos는 주인공 기준 방향(왼쪽·왼앞·정면·오른앞·오른쪽), dist는 거리(멀리·중간·코앞). 다가오거나 돌아 움직이면 같은 id로 dist·pos를 갱신한다. 주인공이 정체를 모르면 label="??". 같은 id로 다시 쓰면 거리·이름이 갱신된다. 시야에서 사라지면 <gone id="영문ID"/>. 목록에 없는 대상은 icon에 영어 단어 하나(goblin, knight, cat 등)를 쓴다.
 - <view type="dizzy|blur|dark|tunnel|blood|underwater|night|rain|fog"/>: 주인공 시야 상태 연출. 상태가 끝나면 off="1"을 붙여 끈다. 일회성 연출은 type="shake|flash", 전부 해제는 type="clear". 감각을 묘사하는 문장 바로 앞에 둔다.
 - <t tone="shout|whisper|thought|shaky">문장</t>: 어조 연출(외침/속삭임/속마음/공포에 떨림). 필요한 줄에만 쓴다.
-- 부상: <d>W:HEAD|TORSO|LARM|RARM|LLEG|RLEG:0~3</d> (0 회복, 3 심각). 신체 표시 방식은 세계관에 맞게 <d>UI:VIT:bar|body|none</d> (게임 세계=bar, 현실적 세계=body).
+- 부상: <d>W:HEAD|TORSO|LARM|RARM|LLEG|RLEG:0~3</d> (0 회복, 3 심각). 부상은 화면 표시가 아니라 통증·움직임의 둔함으로 묘사한다.
 - <d>코드,코드</d>: 모든 데이터 변화는 초압축 코드로만 기록한다.
   S:스탯:증감(HP/MP/WILL/STR/AGI/SEN/TIME/AFF/FLU) · B:상태이상코드:1(해제 0)
   I:카테고리(SWD/ARM/POT/KEY/TOL/CLU/ETC):이름:증감:옵션 · K:스킬명:등급:효과
