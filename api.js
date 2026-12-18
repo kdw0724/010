@@ -76,7 +76,8 @@ async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG
   if (!res.ok) {
     let msg = res.status + '';
     try { msg += ' ' + ((await res.json()).error?.message || ''); } catch {}
-    throw new Error('OpenRouter ' + msg);
+    if (res.status === 404) loadModels(true);
+    throw new Error(`OpenRouter ${msg} (모델: ${model})`);
   }
   if (!stream) return (await res.json()).choices?.[0]?.message?.content || '';
   const rd = res.body.getReader(), dec = new TextDecoder();
@@ -249,6 +250,35 @@ async function compressChronicle() {
 }
 
 /* ---------- 설정 패널 ---------- */
+/* ---------- OpenRouter 실제 모델 목록 · 없는 모델 자동 교체 ---------- */
+let LIVE = LS.get('orModels', null);
+const pickModel = (ids, cur, tests) => {
+  if (ids.includes(cur)) return cur;
+  for (const t of tests) { const m = ids.find(id => t.test(id)); if (m) return m; }
+  return cur;
+};
+async function loadModels(force) {
+  if (LIVE && !force && Date.now() - LIVE.t < 6 * 3600e3) return fixModels();
+  try {
+    const j = await (await fetch('https://openrouter.ai/api/v1/models')).json();
+    const ids = (j.data || []).map(m => m.id);
+    if (ids.length) { LIVE = { t: Date.now(), ids }; LS.set('orModels', LIVE); }
+  } catch {}
+  fixModels();
+}
+function fixModels() {
+  if (!LIVE?.ids?.length) return;
+  const ids = LIVE.ids, old = [CFG.model, CFG.dataModel];
+  CFG.model = pickModel(ids, CFG.model, [/^nousresearch\/hermes-\d.*70b/, /^nousresearch\/hermes/, /^mistralai\/mistral-large/]);
+  CFG.dataModel = pickModel(ids, CFG.dataModel, [/^google\/gemini-[\d.]+-flash$/, /^google\/gemini-[\d.]+-flash(?!.*(image|lite|tts))/, /^google\/gemini/]);
+  if (old[0] !== CFG.model || old[1] !== CFG.dataModel) {
+    saveCfg();
+    toast(`없는 모델 자동 교체 → ${CFG.model} / ${CFG.dataModel}`);
+    if (!$('panel').hidden && $('panel').dataset.name === 'api') openPanel('api');
+  }
+}
+const modelOpts = () => (LIVE?.ids || MODELS).filter(id => /hermes|mistral|claude|gemini|gpt|llama|qwen|deepseek|grok/i.test(id));
+
 PANELS.api = ['⚙ 설정 · 세이브', () => {
   const sv = Object.entries(allSaves()).sort((a, b) => b[1].updated - a[1].updated);
   return `
@@ -256,7 +286,8 @@ PANELS.api = ['⚙ 설정 · 세이브', () => {
     <label>OpenRouter API 키<input class="panel-input" name="key" type="password" value="${esc(CFG.key)}" placeholder="sk-or-..." autocomplete="off"></label>
     <label>이야기 AI 모델<input class="panel-input" name="model" list="models" value="${esc(CFG.model)}"></label>
     <label>데이터 AI 모델 (코드화·요약 전담)<input class="panel-input" name="dataModel" list="models" value="${esc(CFG.dataModel)}"></label>
-    <datalist id="models">${MODELS.map(m => `<option value="${m}">`).join('')}</datalist>
+    <datalist id="models">${modelOpts().map(m => `<option value="${esc(m)}">`).join('')}</datalist>
+    <p class="muted">${LIVE ? `OpenRouter 모델 ${LIVE.ids.length}개 확인됨 — 칸을 비우고 누르면 목록이 뜹니다` : '모델 목록 불러오는 중…'}</p>
     <label>세이브 슬롯 이름<input class="panel-input" name="slot" value="${esc(CFG.slot)}"></label>
     <label class="row"><input type="checkbox" name="autosave" ${CFG.autosave ? 'checked' : ''}> 매 턴 자동 저장</label>
     <button class="hbtn">설정 저장</button>
@@ -276,7 +307,9 @@ $('panBody').addEventListener('submit', e => {
   e.preventDefault();
   const f = new FormData(e.target);
   Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], dataModel: f.get('dataModel').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave') });
-  saveCfg(); toast('설정 저장됨'); SFX.ding();
+  saveCfg(); SFX.ding();
+  const bad = LIVE ? [CFG.model, CFG.dataModel].filter(m => m && !LIVE.ids.includes(m)) : [];
+  toast(bad.length ? `⚠ OpenRouter에 없는 모델: ${bad.join(', ')}` : '설정 저장됨');
 });
 $('panBody').addEventListener('change', e => { if (e.target.id === 'restoreIn' && e.target.files[0]) restoreFile(e.target.files[0]); });
 $('panBody').addEventListener('click', e => {
@@ -300,3 +333,5 @@ document.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click',
 
 // 화면에 확정된 줄까지 자동 저장 (터치·선택 직후)
 ['story', 'choices', 'popOpts'].forEach(id => $(id).addEventListener('click', () => setTimeout(autosave, 50)));
+
+loadModels();
