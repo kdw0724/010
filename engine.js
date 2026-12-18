@@ -515,6 +515,10 @@ function seeObj(a) {
     o.x = d * Math.sin(ang); o.z = d * Math.cos(ang);
   } else { o.x = prev.x; o.z = prev.z; }
   if (opt('approach') && o.hostile && prev && polar(o).d < polar(prev).d - 1) approach(distCat(polar(o).d));
+  // 바라보는 방향 h(주인공 기준 각도). face="me|away|l|r|대상id", 없으면 이전 값, 처음이면 주인공 쪽
+  const bear = polar(o).a, tgt = a.face && (G.scene || []).find(x => x.id === a.face);
+  o.h = tgt ? Math.atan2(tgt.x - o.x, tgt.z - o.z) * 180 / Math.PI
+    : { me: bear + 180, away: bear, l: bear - 90, r: bear + 90 }[a.face] ?? prev?.h ?? bear + 180;
   if (prev) Object.assign(prev, o); else G.scene.push(o);
   ['obj', 'live'].forEach(t => { const list = G.scene.filter(x => !!x.obj === (t === 'obj')); const cap = t === 'obj' ? 8 : 6; if (list.length > cap) G.scene = G.scene.filter(x => !list.slice(0, list.length - cap).includes(x)); });
   renderScene();
@@ -537,7 +541,7 @@ function moveMe(a) {
 function turnMe(dir) { rotateBy({ l: -90, r: 90, back: 180, bl: -135, br: 135 }[dir] ?? 0); }
 function rotateBy(deg) {
   const r = deg * Math.PI / 180;
-  G.scene.forEach(o => { const x = o.x * Math.cos(r) - o.z * Math.sin(r), z = o.x * Math.sin(r) + o.z * Math.cos(r); o.x = x; o.z = z; });
+  G.scene.forEach(o => { const x = o.x * Math.cos(r) - o.z * Math.sin(r), z = o.x * Math.sin(r) + o.z * Math.cos(r); o.x = x; o.z = z; if (o.h != null) o.h -= deg; });
   renderScene();
 }
 // 이야기 AI에게 보내는 현재 시야 (주인공 기준)
@@ -558,7 +562,12 @@ function renderScene() {
     const p = polar(o), known = o.label && o.label !== '??';
     d.className = `sil ${distCat(p.d)}${o.hostile ? ' hostile' : ''}${o.obj ? ' obj' : ''}`;
     Object.assign(d.style, { left: sx + 'px', top: base + 'px', zIndex: 100 - Math.round(z * 3), opacity: Math.max(.35, Math.min(1, 1.15 - z / 25)) });
-    d.innerHTML = `<svg style="width:${wp}px;height:${hp}px"><use href="#s-${hasSil(o.icon) ? esc(o.icon) : 'unknown'}"/></svg><i class="sh"></i><span>${known ? esc(o.label) : '??'}</span>`;
+    // 앞·뒤·옆 구분: 대상이 바라보는 방향과 주인공이 보는 방향의 차이
+    let rel = ((o.h ?? p.a + 180) - p.a) % 360; if (rel > 180) rel -= 360; if (rel < -180) rel += 360;
+    const side = Math.abs(rel) > 45 && Math.abs(rel) < 135, flip = side && rel < 0;
+    let ic = hasSil(o.icon) ? o.icon : 'unknown';
+    if (ic === 'person') ic = Math.abs(rel) <= 45 ? 'person-b' : side ? 'person-s' : 'person';
+    d.innerHTML = `<svg style="width:${wp}px;height:${hp}px${flip && !o.obj ? ';transform:scaleX(-1)' : ''}"><use href="#s-${esc(ic)}"/></svg><i class="sh"></i><span>${known ? esc(o.label) : '??'}</span>`;
     keep.add(o.id);
   });
   el.querySelectorAll('.sil').forEach(d => { if (!keep.has(d.dataset.id)) d.remove(); });
@@ -721,7 +730,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.2';
+const APP_VER = '4.3';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
