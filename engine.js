@@ -652,7 +652,7 @@ function renderScene() {
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
     if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
-    const [hm, wm] = SIZE[o.icon] || G.silSize[o.icon] || SIZE.unknown, zc = Math.max(z, 1.3);
+    const [hm, wm] = SIZE[o.icon] || (G.silSize || {})[o.icon] || SIZE.unknown, zc = Math.max(z, 1.3);
     const hp = Math.max(8, hm * F / zc), wp = STRETCH.has(o.icon) ? Math.max(6, wm * FX / zc * .9) : hp, base = horizon + eye * F / zc;
     if (!d) { d = document.createElement('div'); d.dataset.id = o.id; el.append(d); }
     const p = polar(o), known = o.label && o.label !== '??';
