@@ -220,15 +220,53 @@ async function show(it) {
     drainInstant();
   }
   updateTap();
+  maybePrefetch();
 }
 
-function passTurn() { if (!G.loading) { window.AI?.snapshot?.(); clearChoices(); request({ kind: 'pass', action: null }); } }
+async function passTurn() {
+  if (G.loading) return;
+  window.AI?.snapshot?.(); clearChoices();
+  if (PF.p) { // 미리 받아둔 타임라인 즉시 사용
+    const p = PF.p; PF.p = null;
+    G.loading = true; updateTap();
+    const r = await p;
+    G.loading = false;
+    const items = r.err ? [] : parse(r.raw);
+    if (items.length) {
+      G.turn++; G.queue.push(...items);
+      window.AI?.afterTurn?.(r.raw, r.ctx);
+      step(); updateTap();
+      return;
+    }
+  }
+  request({ kind: 'pass', action: null });
+}
+
+/* ---------- 선행 로딩 (Pre-fetch): 남은 줄이 2줄 이하이고 선택지가 없으면 다음 타임라인을 미리 받아둔다 ---------- */
+const PF = { p: null, tok: 0 };
+function makeCtx(o) {
+  return {
+    genre: G.genre, lang: G.lang, turn: G.turn + 1, laws: G.laws.slice(), stats: { ...G.st }, buffs: { ...G.buffs },
+    hudPeek: G.hudPeek, recent: G.log.slice(-12), ...o
+  };
+}
+function maybePrefetch() {
+  if (PF.p || G.loading || G.busy || !G.genre || $('game').hidden) return;
+  if ($('choices').children.length || G.popup) return;
+  if (G.queue.some(i => i.t === 'choices' || (i.t === 'popup' && i.opts.length))) return;
+  const future = G.queue.filter(i => ['line', 'say', 'burst'].includes(i.t)).map(i => i.t === 'burst' ? i.lines.join(' ') : i.text);
+  if (future.length > 2) return;
+  const tok = ++PF.tok;
+  const ctx = makeCtx({ kind: 'pass', action: null, prefetch: true, hudPeek: false, recent: [...G.log, ...future].slice(-12) });
+  PF.p = Promise.resolve().then(() => (window.AI?.request || mockAI)(ctx)).then(raw => ({ raw, ctx, tok }), err => ({ err, tok }));
+}
+function dropPrefetch() { PF.p = null; PF.tok++; }
 
 /* ---------- 개입 (선택지/입력/작가/팝업) ---------- */
 function send(text, kind = 'input') {
   text = String(text || '').trim();
   if (!text || G.loading || G.busy) return false;
-  window.AI?.snapshot?.();
+  window.AI?.snapshot?.(); dropPrefetch();
   const dropped = G.queue.filter(i => !['d', 'fx'].includes(i.t)).length;
   G.queue.length = 0; clearChoices();
   if (dropped) addLine(`— 미래 ${dropped}줄 폐기 · 타임라인 분기 —`, 'sys');
@@ -247,11 +285,9 @@ function send(text, kind = 'input') {
 
 async function request(o) {
   if (G.loading) return;
+  dropPrefetch();
+  const ctx = makeCtx(o);
   G.loading = true; G.turn++; updateTap();
-  const ctx = {
-    genre: G.genre, lang: G.lang, turn: G.turn, laws: G.laws.slice(), stats: { ...G.st }, buffs: { ...G.buffs },
-    hudPeek: G.hudPeek, recent: G.log.slice(-12), ...o
-  };
   G.hudPeek = false;
   try {
     const raw = await (window.AI?.request || mockAI)(ctx);
@@ -497,6 +533,7 @@ function startGame(g) {
 }
 
 function enterGame() {
+  dropPrefetch();
   $('start').hidden = true; $('game').hidden = false;
   $('lines').innerHTML = ''; clearChoices(); closePanel();
   $('btnBulk').hidden = G.genre !== 'talk';

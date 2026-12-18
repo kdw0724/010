@@ -166,6 +166,7 @@ function undo() {
   if (G.busy || G.loading) return toast('진행 중에는 되돌릴 수 없습니다');
   const u = UNDO.pop();
   if (!u) return toast('되돌릴 턴이 없습니다');
+  dropPrefetch();
   const { log, queue, mockIdx, laws, ...s } = u.s;
   Object.assign(G, s, { log, queue, mockIdx });
   $('lines').innerHTML = u.html;
@@ -191,10 +192,10 @@ function exportTxt() {
 /* ---------- 엔진 연결 ---------- */
 window.AI = {
   async request(ctx) {
-    if (!CFG.key) { toast('API 키 없음 → 더미 진행 (⚙ 설정)'); return mockAI(ctx); }
+    if (!CFG.key) { if (!ctx.prefetch) toast('API 키 없음 → 더미 진행 (⚙ 설정)'); return mockAI(ctx); }
     const tap = $('tap');
     return callOR([{ role: 'system', content: systemPrompt(ctx) }, { role: 'user', content: userPrompt(ctx) }],
-      { onChunk: s => { tap.textContent = `◌ 수신 중… ${s.length}자`; } });
+      { onChunk: ctx.prefetch ? null : s => { tap.textContent = `◌ 수신 중… ${s.length}자`; } });
   },
   async translate(ko, lang) {
     if (!CFG.key) return mockTranslate(ko);
