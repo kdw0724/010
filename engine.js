@@ -136,7 +136,7 @@ const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
 function parse(raw) {
   const items = [];
   const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
-  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
   let last = 0, m;
   while ((m = re.exec(s))) {
     pushText(s.slice(last, m.index));
@@ -148,6 +148,8 @@ function parse(raw) {
     else if (tag === 'fx') items.push({ t: 'fx', type: a.type || body });
     else if (tag === 'say') items.push({ t: 'say', text: body, ko: a.ko, hint: a.hint });
     else if (tag === 'see') items.push({ t: 'see', a });
+    else if (tag === 'move') items.push({ t: 'move', a });
+    else if (tag === 'turn') items.push({ t: 'turn', dir: a.dir || body });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
     else if (tag === 't') { if (body) items.push({ t: 'line', text: body.replace(/<[^>]*>/g, ''), tone: a.tone }); }
@@ -212,6 +214,8 @@ function instant(it) {
   if (it.t === 'd') { it.codes.forEach(applyCode); renderHUD(); return true; }
   if (it.t === 'fx') { FX[it.type]?.(); return true; }
   if (it.t === 'see') { seeObj(it.a); return true; }
+  if (it.t === 'move') { moveMe(it.a); return true; }
+  if (it.t === 'turn') { turnMe(it.dir); return true; }
   if (it.t === 'gone') { G.scene = G.scene.filter(o => o.id !== it.id); renderHUD(); return true; }
   if (it.t === 'view') { setView(it.type, it.off); return true; }
   return false;
@@ -280,7 +284,7 @@ const PF = { p: null, tok: 0 };
 function makeCtx(o) {
   return {
     genre: G.genre, lang: G.lang, turn: G.turn + 1, laws: G.laws.slice(), stats: { ...G.st }, buffs: { ...G.buffs },
-    hudPeek: G.hudPeek, recent: G.log.slice(G.db.some(r => r[0] === 'SS') ? -6 : -12), ...o
+    hudPeek: G.hudPeek, sight: sceneText(), recent: G.log.slice(G.db.some(r => r[0] === 'SS') ? -6 : -12), ...o
   };
 }
 function maybePrefetch() {
@@ -487,43 +491,81 @@ function injectSil(name, d) {
 }
 Object.entries(G.silLib).forEach(([n, d]) => injectSil(n, d));
 const SIL = ['person', 'wolf', 'beast', 'bird', 'dragon', 'skull', 'slime', 'door', 'chest', 'fire', 'item'];
-const prevPos = id => (G.scene || []).find(x => x.id === id)?.pos || '';
+/* ---------- 주인공 시야: 간이 3D (주인공 기준 좌표) ----------
+   모든 대상은 주인공 기준 x(오른쪽+ m)·z(앞쪽 m)로 저장. 원근 투영으로 위치·크기를 그리고,
+   주인공이 움직이거나 돌면(<move>/<turn>) 좌표가 바뀌어 시점이 따라 변함 */
+const ANG = { l: -36, cl: -17, c: 0, cr: 17, r: 36 };
+const DEP = { near: 2.6, mid: 6, far: 14 };
+// 실제 크기 [높이 m, 너비 m]
+const SIZE = { person: [1.7, .55], wolf: [.9, 1.2], beast: [1.6, 1.6], bird: [.4, .6], dragon: [6, 8], skull: [.3, .3], slime: [.6, .8], door: [2.2, 1.1], chest: [.6, .9], fire: [.8, .8], item: [.35, .35], unknown: [1.6, .8],
+  pillar: [4.5, .9], altar: [1.1, 2], gate: [5, 4], wall: [3, 6], window: [1.5, 1.2], stairs: [2.5, 3], table: [.8, 1.6], tree: [6, 3], rock: [1.2, 1.8], statue: [2.6, 1], torch: [1.8, .35], crate: [.8, .8], bed: [.7, 2], building: [10, 8], car: [1.5, 4] };
+const polar = o => ({ d: Math.hypot(o.x, o.z), a: Math.atan2(o.x, o.z) * 180 / Math.PI });
+const distCat = d => d < 4 ? 'near' : d < 10 ? 'mid' : 'far';
+const posCat = a => Math.abs(a) > 100 ? 'b' : a < -27 ? 'l' : a < -8 ? 'cl' : a <= 8 ? 'c' : a <= 27 ? 'cr' : 'r';
 function seeObj(a) {
   if (!a.id) return;
   const icon = String(a.icon || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
   if (icon && !hasSil(icon)) window.AI?.makeSil?.(icon, a.label);
-  const o = { id: a.id, obj: a.kind === 'obj', icon: icon || 'unknown', label: a.label || '??', dist: ['far', 'mid', 'near'].includes(a.dist) ? a.dist : 'mid', pos: a.pos || prevPos(a.id), hostile: a.hostile === '1' };
-  const i = G.scene.findIndex(x => x.id === o.id);
-  const prev = i >= 0 ? G.scene[i] : null;
-  if (opt('approach') && o.hostile && (!prev || prev.dist !== o.dist) && o.dist !== 'far') approach(o.dist);
-  if (i >= 0) G.scene[i] = o; else G.scene.push(o);
-  // 사물은 최대 5개, 인물·생물은 최대 6개 (오래된 것부터 시야에서 밀려남)
-  ['obj', 'live'].forEach(t => { const list = G.scene.filter(x => !!x.obj === (t === 'obj')); const cap = t === 'obj' ? 5 : 6; if (list.length > cap) G.scene = G.scene.filter(x => !list.slice(0, list.length - cap).includes(x)); });
+  const prev = (G.scene || []).find(x => x.id === a.id);
+  const o = { id: a.id, obj: a.kind === 'obj' || prev?.obj || false, icon: icon || prev?.icon || 'unknown', label: a.label || prev?.label || '??', hostile: a.hostile === '1' };
+  // 방향·거리를 새로 주면 그 자리로, 안 주면 이전 좌표 유지
+  if (a.dist || a.pos || !prev) {
+    const p0 = prev ? polar(prev) : { d: 6, a: 0 };
+    const d = DEP[a.dist] ?? p0.d, ang = (a.pos in ANG ? ANG[a.pos] : prev ? p0.a : [0, -25, 25, -50, 50][(G.scene || []).length % 5]) * Math.PI / 180;
+    o.x = d * Math.sin(ang); o.z = d * Math.cos(ang);
+  } else { o.x = prev.x; o.z = prev.z; }
+  if (opt('approach') && o.hostile && prev && polar(o).d < polar(prev).d - 1) approach(distCat(polar(o).d));
+  if (prev) Object.assign(prev, o); else G.scene.push(o);
+  ['obj', 'live'].forEach(t => { const list = G.scene.filter(x => !!x.obj === (t === 'obj')); const cap = t === 'obj' ? 8 : 6; if (list.length > cap) G.scene = G.scene.filter(x => !list.slice(0, list.length - cap).includes(x)); });
   renderScene();
 }
-// 방향(pos): l 왼쪽 · cl 왼앞 · c 정면 · cr 오른앞 · r 오른쪽 (없으면 빈 자리에 자동 배치) / 거리(dist): 멀수록 작고 지평선 가까이
-const POSX = { l: 12, cl: 31, c: 50, cr: 69, r: 88 };
+// 주인공 이동: to=대상 id(그 바로 앞·뒤로) 또는 dir=f|b|l|r + m(미터) / 회전: turn dir=l|r|back
+function moveMe(a) {
+  let dx = 0, dz = 0;
+  const t = a.to && (G.scene || []).find(x => x.id === a.to);
+  let face = null;
+  if (t && a.side === 'behind') {
+    // 엄폐: 위협(가장 가까운 적대 대상)의 반대편에 붙고, 위협 쪽(=엄폐물)을 바라봄
+    const foe = G.scene.filter(o => o.hostile && o !== t).sort((p, q) => polar(p).d - polar(q).d)[0];
+    let ux = foe ? t.x - foe.x : t.x, uz = foe ? t.z - foe.z : t.z; const n = Math.hypot(ux, uz) || 1;
+    dx = t.x + ux / n * 1.1; dz = t.z + uz / n * 1.1; face = t;
+  } else if (t) { const p = polar(t); dx = t.x - Math.sin(p.a * Math.PI / 180) * 1.4; dz = t.z - Math.cos(p.a * Math.PI / 180) * 1.4; }
+  else { const m = +a.m || 3; ({ f: () => dz = m, b: () => dz = -m, l: () => dx = -m, r: () => dx = m })[a.dir || 'f']?.(); }
+  G.scene.forEach(o => { o.x -= dx; o.z -= dz; });
+  if (face) rotateBy(polar(face).a); else renderScene();
+}
+function turnMe(dir) { rotateBy({ l: -90, r: 90, back: 180, bl: -135, br: 135 }[dir] ?? 0); }
+function rotateBy(deg) {
+  const r = deg * Math.PI / 180;
+  G.scene.forEach(o => { const x = o.x * Math.cos(r) - o.z * Math.sin(r), z = o.x * Math.sin(r) + o.z * Math.cos(r); o.x = x; o.z = z; });
+  renderScene();
+}
+// 이야기 AI에게 보내는 현재 시야 (주인공 기준)
+const POSN = { l: '왼쪽', cl: '왼앞', c: '정면', cr: '오른앞', r: '오른쪽', b: '등 뒤' };
+const sceneText = () => (G.scene || []).map(o => { const p = polar(o); return `${o.label}(${o.id}) ${POSN[posCat(p.a)]} ${p.d.toFixed(0)}m`; }).join(', ') || '(없음)';
 function renderScene() {
   const el = $('scene'); if (!el) return;
-  const used = {};
-  const xs = (G.scene || []).map(o => {
-    let x = POSX[o.pos] ?? [50, 31, 69, 12, 88, 40][Object.keys(used).length % 6];
-    while (used[o.dist + x]) x += 7;
-    used[o.dist + x] = 1; return x;
-  });
-  // 이미 그려진 실루엣은 다시 만들지 않고 위치만 옮겨 다가오고 멀어지는 움직임이 보이게
+  const W = el.clientWidth || 360, H = el.clientHeight || 240, F = H * .5, FX = W * .6, horizon = H * .62, eye = 1.6;
   const keep = new Set();
-  (G.scene || []).forEach((o, i) => {
-    const known = o.label && o.label !== '??';
+  (G.scene || []).forEach(o => {
+    if (o.x == null) { const ang = (ANG[o.pos] ?? 0) * Math.PI / 180, d = DEP[o.dist] ?? 6; o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } // 옛 세이브
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
+    const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
+    if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
+    const [hm, wm] = SIZE[o.icon] || SIZE.unknown, zc = Math.max(z, 1.3);
+    const hp = Math.max(8, hm * F / zc), wp = Math.max(6, wm * FX / zc * .9), base = horizon + eye * F / zc;
     if (!d) { d = document.createElement('div'); d.dataset.id = o.id; el.append(d); }
-    d.className = `sil ${o.dist}${o.hostile ? ' hostile' : ''}${o.obj ? ' obj' : ''}`;
-    d.style.left = Math.min(94, xs[i]) + '%';
-    d.innerHTML = `<svg><use href="#s-${hasSil(o.icon) ? esc(o.icon) : 'unknown'}"/></svg><i class="sh"></i><span>${known ? esc(o.label) : '??'}</span>`;
+    const p = polar(o), known = o.label && o.label !== '??';
+    d.className = `sil ${distCat(p.d)}${o.hostile ? ' hostile' : ''}${o.obj ? ' obj' : ''}`;
+    Object.assign(d.style, { left: sx + 'px', top: base + 'px', zIndex: 100 - Math.round(z * 3), opacity: Math.max(.35, Math.min(1, 1.15 - z / 25)) });
+    d.innerHTML = `<svg style="width:${wp}px;height:${hp}px"><use href="#s-${hasSil(o.icon) ? esc(o.icon) : 'unknown'}"/></svg><i class="sh"></i><span>${known ? esc(o.label) : '??'}</span>`;
     keep.add(o.id);
   });
   el.querySelectorAll('.sil').forEach(d => { if (!keep.has(d.dataset.id)) d.remove(); });
 }
+// 실루엣 그림을 실제 비율로 늘려 그리기 위해 (원근에 따라 위아래 길이가 달라짐)
+document.querySelectorAll('symbol[id^="s-"]').forEach(s => s.setAttribute('preserveAspectRatio', 'none'));
+window.addEventListener('resize', () => renderScene());
 
 /* ---------- 신체 표시: bar(게임 HUD) / body(부상 부위) / none ---------- */
 const BODY = {
@@ -677,7 +719,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.0';
+const APP_VER = '4.1';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -762,8 +804,8 @@ const MOCK = {
 머릿속이 하얘졌다. 숨이 제대로 쉬어지지 않았다.
 "습격이다! 이방인, 왼쪽 기둥 뒤로!"
 <choices>울먹이며 왼쪽 기둥 뒤로 기어간다</choices>
-손바닥이 돌바닥에 긁히며 몸을 질질 끌었다.
-<see id="pl1" kind="obj" icon="pillar" label="기둥" dist="near" pos="l"/>두 번째 화살이 방금 있던 자리에 꽂혔다.
+<move to="pl1" side="behind"/>손바닥이 돌바닥에 긁히며 몸을 질질 끌었다.
+두 번째 화살이 방금 있던 자리에 꽂혔다.
 <see id="ar" icon="person" label="복면 궁수" dist="mid" pos="r" hostile="1"/>"2층 회랑이다! 놈을 막아라!"
 <see id="pri" icon="person" label="신관" dist="near" pos="cl"/>신관이 품에서 작은 유리병을 꺼내 던지듯 건넸다.
 "회복약입니다! 마셔요, 어서!"

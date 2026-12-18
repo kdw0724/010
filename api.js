@@ -30,7 +30,8 @@ ${typeof worldText === 'function' && worldText() ? `\n[세계관 — 작가가 �
 - <popup_window title="제목" kind="info|select">설명|[주인공이 고를 항목 1개]</popup_window>: 세계에 실제로 존재하는 시스템 창을 주인공이 스스로 열었을 때만 쓴다(드물게). 경고창·퀘스트창 금지: 위험은 감각으로, 의뢰는 인물의 대사로 등장시키고, 맥락 없이 갑자기 띄우지 않는다.
 - <choices>행동 한 줄</choices>: 행동 승인 지점. 주인공이 의도적으로 행동하기 직전에 소설 흐름상 가장 자연스러운 행동 '하나'만 짧게 적고(예: 몸을 날려 화살을 피한다), 바로 다음 줄부터 그 행동의 실행과 결과를 이어서 쓴다. 타임라인당 1~3개. 절대 여러 개를 나열하지 않는다.
 - <fx type="hit|slash|arrow|magic|heal"/>: 화면 이펙트.
-- <see id="영문ID" icon="person|wolf|beast|bird|dragon|skull|slime|door|chest|fire|item" label="이름" dist="far|mid|near" pos="l|cl|c|cr|r" hostile="1"/>: 주인공 시야에 대상이 들어오는 줄 앞에 둔다. 사물·지형에는 kind="obj"와 icon="pillar|altar|door|gate|wall|window|stairs|table|tree|rock|statue|torch|crate|bed|building|car|chest|fire"를 쓴다. pos는 주인공 기준 방향(왼쪽·왼앞·정면·오른앞·오른쪽), dist는 거리(멀리·중간·코앞). 다가오거나 돌아 움직이면 같은 id로 dist·pos를 갱신한다. 주인공이 정체를 모르면 label="??". 같은 id로 다시 쓰면 거리·이름이 갱신된다. 시야에서 사라지면 <gone id="영문ID"/>. 목록에 없는 대상은 icon에 영어 단어 하나(goblin, knight, cat 등)를 쓴다.
+- <see id="영문ID" icon="person|wolf|beast|bird|dragon|skull|slime|door|chest|fire|item" label="이름" dist="far|mid|near" pos="l|cl|c|cr|r" hostile="1"/>: 주인공 시야에 대상이 들어오는 줄 앞에 둔다. 사물·지형에는 kind="obj"와 icon="pillar|altar|door|gate|wall|window|stairs|table|tree|rock|statue|torch|crate|bed|building|car|chest|fire"를 쓴다. pos는 주인공 기준 방향(왼쪽·왼앞·정면·오른앞·오른쪽), dist는 거리(멀리·중간·코앞). 대상이 스스로 움직이면 같은 id로 dist·pos를 갱신한다.
+- <move to="대상id" side="behind"/> 또는 <move dir="f|b|l|r" m="미터"/>: 주인공이 이동하면 반드시 쓴다(기둥 뒤로 숨기 = <move to="기둥id" side="behind"/>). 시점이 주인공을 따라 바뀌므로 다른 대상의 see를 다시 쓸 필요 없다. <turn dir="l|r|back"/>: 주인공이 몸을 돌림. [현재 시야]는 주인공 기준 방향·거리다. 주인공이 정체를 모르면 label="??". 같은 id로 다시 쓰면 거리·이름이 갱신된다. 시야에서 사라지면 <gone id="영문ID"/>. 목록에 없는 대상은 icon에 영어 단어 하나(goblin, knight, cat 등)를 쓴다.
 - <view type="dizzy|blur|dark|tunnel|blood|underwater|night|rain|fog"/>: 주인공 시야 상태 연출. 상태가 끝나면 off="1"을 붙여 끈다. 일회성 연출은 type="shake|flash", 전부 해제는 type="clear". 감각을 묘사하는 문장 바로 앞에 둔다.
 - <t tone="shout|whisper|thought|shaky">문장</t>: 어조 연출(외침/속삭임/속마음/공포에 떨림). 필요한 줄에만 쓴다.
 - 부상: <d>W:HEAD|TORSO|LARM|RARM|LLEG|RLEG:0~3</d> (0 회복, 3 심각). 부상은 화면 표시가 아니라 통증·움직임의 둔함으로 묘사한다.
@@ -55,6 +56,7 @@ ${typeof worldText === 'function' && /주인공의 원래 삶|싸움 경험|이 
 7. 인물의 기억은 시간이 흐르면 바랜다: '마지막 만남 N일 전'이 길수록 사소한 일은 흐릿하게 기억하고, 단역은 주인공을 잘 알아보지 못할 수 있다. 강한 감정·약속·은혜·원한(핵심 대사·기억)은 오래 남는다.
 
 [현재 상태]
+현재 시야: ${ctx.sight || '(없음)'}
 스탯: ${Object.entries(ctx.stats).map(([k, v]) => k + ' ' + v).join(', ')}
 상태이상: ${Object.keys(ctx.buffs).map(c => DICT.get(c)).join(', ') || '없음'}
 소지품: ${G.inv.map(i => `${i.name}×${i.qty}`).join(', ') || '없음'} / 스킬: ${G.skills.map(s => s.name).join(', ') || '없음'} / 단서: ${G.clues.map(c => c.name).join(', ') || '없음'}
