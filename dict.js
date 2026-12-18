@@ -69,7 +69,7 @@ const DICT = (() => {
       case 'SC': return `비밀 ${b}${x[0] ? ' — 아는 자: ' + ppl(x[0]) : ''}`;
       case 'PL': return x[2] === 'BROKEN'
         ? `[무산된 예정 서사] ${b} — 주인공의 행동으로 성립 불가(조건: ${depName(x[0])}). 영향받는 ${ppl(x[1]) || '주변 인물'}에게 그 여파를 자연스럽게 드러낼 것`
-        : `예정 서사 ${b} [${{ WAIT: '대기', ALT: '대체됨', DONE: '실현' }[x[2]] || x[2] || '대기'}]${x[0] ? ' · 조건 ' + depName(x[0]) : ''}${x[1] ? ' · 영향 ' + ppl(x[1]) : ''}`;
+        : `예정 서사 ${b} [${{ WAIT: '대기', ALT: '대체됨', DONE: '실현' }[x[2]] || x[2] || '대기'}]${x[0] ? ' · 조건 ' + depName(x[0]) : ''}${x[1] ? ' · 영향 ' + ppl(x[1]) : ''}${+x[3] ? ` · ${x[3]}일차에 벌어짐(남은 ${Math.max(0, x[3] - today())}일 — 임박하면 소문·징조로 암시)` : ''}`;
       case 'TM': return `시간: ${a}일차 ${dw(b)}`;
       case 'PG': return `플롯 진행: ${a}/5단계 ${b || 0}%${x[0] ? ' · 다음 목표: ' + x.join(':') : ''}`;
       case 'SS': return `현재 장면: ${r.slice(1).join(':')}`;
@@ -124,6 +124,9 @@ const DICT = (() => {
   const NATTR = { h: '호감', e: '감정', r: '관계', t: '트라우마', l: '신뢰' };
   const FREL = { a: '동맹', w: '전쟁', t: '교역', v: '종속', r: '경쟁', n: '중립', h: '비밀협력', c: '휴전' };
   const TOK = /D(\d+)([aden])?|@(L\d+)|([+\-x])([NFP]\d+)|E(\d+)(?:!([a-z]))?|(N\d+)([hertl])([+\-]?\d+)|(F\d+)~(F\d+)([a-z])|(F\d+)p([+\-]\d+)|\$(I\d+)([+\-]\d+)|\?(S\d+)([hr])?|M([fk])([+\-]?\w+)|(P\d+)/g;
+  const today = () => +((G.db.find(r => r[0] === 'TM') || [])[1] || 0);
+  // 기한이 된 대기 서사: 주인공이 막지 못했으면 화면 밖에서 실현
+  const due = () => G.db.filter(r => r[0] === 'PL' && (r[5] || 'WAIT') === 'WAIT' && +r[6] && +r[6] <= today());
   const depName = s => String(s || '').split('+').filter(Boolean).map(id => anyName(id)).join('·');
 
   /* ---------- 연쇄 붕괴: 예정 서사(PL)의 조건 대상이 사라지면 BROKEN ---------- */
@@ -217,5 +220,5 @@ const DICT = (() => {
     return out.length;
   }
 
-  return { BASE, LABEL, ORDER, get, key, decode, decodeH, nextIds, filter, context, gc, ripple };
+  return { BASE, LABEL, ORDER, get, key, decode, decodeH, nextIds, filter, context, gc, ripple, due };
 })();

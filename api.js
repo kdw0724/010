@@ -242,7 +242,8 @@ window.AI = {
   afterTurn(raw, ctx) {
     const n = G.turn % 5 === 0 ? DICT.gc() : 0;
     autosave();
-    if (CFG.key && CFG.dataModel) dataPass(raw, ctx).catch(e => toast('⚠ 데이터 AI: ' + e.message));
+    // 데이터 정리는 순서대로 한 줄 대기열: 빠르게 넘겨도 DB가 엇갈려 덮어쓰이지 않음
+    if (CFG.key && CFG.dataModel) DQ = DQ.then(() => dataPass(raw, ctx)).catch(e => toast('⚠ 데이터 AI: ' + e.message));
   }
 };
 
@@ -270,7 +271,8 @@ Q:인물ID:일차:대사 원문(':' 금지, 60자 이내):의미(약속/고백/�
 MO:K번호:장면 한 줄(코드로 표현 못 하는 의미 있는 순간, 40자 이내):관련ID(a+b):중요도1~3
   (작은 호의·상처·비밀스러운 행동 등 수치로 안 담기는 것. 3은 결말까지 영향. 한 턴 0~1개)
 SS:현재 장면 요약   (매 턴 반드시 1줄, 80자 이내. 장소·누가·무엇을·긴장 포인트)
-PL:ID:예정 서사(앞으로 일어날 사건·떡밥, 짧게):성립 조건 대상ID(a+b, 이 대상이 살아있거나 유지돼야 성립):영향받는 인물ID(a+b):WAIT/BROKEN/ALT/DONE
+PL:ID:예정 서사(앞으로 일어날 사건·떡밥, 짧게):성립 조건 대상ID(a+b, 이 대상이 살아있거나 유지돼야 성립):영향받는 인물ID(a+b):WAIT/BROKEN/ALT/DONE:벌어질 일차(시간이 정해진 일이면 숫자, 아니면 비움)
+  (세계는 주인공을 기다리지 않는다. 납치·습격·의식처럼 때가 정해진 일은 일차를 적는다. 그날이 지나도 막지 못하면 화면 밖에서 실현된다)
   (AI 전체 플롯과 세계 흐름상 앞으로 일어날 일은 PL로 3~6개 유지. 실현되면 DONE. 주인공 행동으로 조건이 깨지면 BROKEN으로 바꾸고 그 여파를 아래 규칙대로 기록)
 연쇄 규칙: 주인공의 행동이 누군가의 운명·세력·예정 서사를 바꾸면 영향받는 모든 인물(N/NC: 감정·호감·목표·신분), 세력(F/FR), 대체 서사(PL 새 ID, ALT 또는 WAIT)까지 같은 턴에 모두 갱신한다. 결말 플롯은 어떤 경우에도 유지되도록 대체 서사를 짠다.
 H:연대기 토큰   (매 턴 반드시 1~3줄. 일어난 일을 시간순 토큰으로 압축. 공백 없이 붙여도 됨)
@@ -283,16 +285,21 @@ H:연대기 토큰   (매 턴 반드시 1~3줄. 일어난 일을 시간순 토�
 ID 규칙: 신규 대상은 반드시 접두어+번호 ID를 쓴다 — 인물 N, 장소 L, 세력 F, 사건 P, 아이템 I, 복선 S(FS의 ID), 비밀 X(SC의 ID), 기억 K(MO의 ID). 연대기 토큰에서 참조하려면 같은 턴에 해당 행(N/L/F/P/FS/SC)도 함께 출력한다.
 기본 사전에 없는 새 트라우마/환경/사건유형/상태이상/감정이 필요하면 새 코드를 만들고 DICT:코드:뜻 을 출력한다.`;
 
+let DQ = Promise.resolve();
+// 데이터 AI용 DB: 보관만 하는 과거 이력은 빼고 최근 것만 (인물 변화 1건 · 핵심 대사 2개)
+function dbForData() {
+  const c = {};
+  return [...G.db].reverse().filter(r => !['NC', 'Q'].includes(r[0]) || (c[r[0] + r[1]] = (c[r[0] + r[1]] || 0) + 1) <= (r[0] === 'NC' ? 1 : 2)).reverse().map(r => r.join(':')).join('\n') || '(비어 있음)';
+}
 async function dataPass(raw, ctx) {
   const turn = G.turn;
   const text = String(raw || '').replace(/<d>[\s\S]*?<\/d>|<fx[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim();
   if (!text) return;
-  const ncN = {};
-  const db = [...G.db].reverse().filter(r => !['NC', 'Q'].includes(r[0]) || (ncN[r[0] + r[1]] = (ncN[r[0] + r[1]] || 0) + 1) <= (r[0] === 'NC' ? 1 : 2)).reverse().map(r => r.join(':')).join('\n') || '(비어 있음)';
+  const db = dbForData(), due = DICT.due();
   const dict = Object.entries(G.dict).map(([k, v]) => k + '=' + v).join(', ') || '없음';
   const out = await callOR([
     { role: 'system', content: DATA_SYS },
-    { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[AI 전체 플롯]\n${G.plot?.ai || '(없음)'}\n[결말 플롯] ${G.plot?.ending || '(없음)'}\n[다음 신규 ID] ${DICT.nextIds()}\n[최근 연대기]\n${(G.ledger || []).slice(-5).join('\n') || '(없음)'}\n[현재 DB]\n${db}\n[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
+    { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[AI 전체 플롯]\n${G.plot?.ai || '(없음)'}\n[결말 플롯] ${G.plot?.ending || '(없음)'}\n[다음 신규 ID] ${DICT.nextIds()}\n[최근 연대기]\n${(G.ledger || []).slice(-5).join('\n') || '(없음)'}\n[현재 DB]\n${db}\n${due.length ? `[기한 도래 예정 서사] ${due.map(r => r[1] + ' ' + r[2]).join(' / ')} — 이번 장면에서 주인공이 막지 않았다면 화면 밖에서 실현된 것으로 DONE 처리하고, 그 결과(P·N·F·NC·H)와 주인공이 듣게 될 소문 SS를 기록하라. 막았다면 BROKEN.\n` : ''}[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
   ], { stream: false, max: 900, model: CFG.dataModel });
   if (G.turn < turn) return; // 그 사이 되돌리기됨
   const n = applyDataOut(out);
@@ -317,8 +324,7 @@ function applyDataOut(out) {
 async function rippleCheck(turn) {
   const broke = DICT.ripple();
   if (!broke.length) return;
-  const ncN = {};
-  const db = [...G.db].reverse().filter(r => r[0] !== 'NC' || (ncN[r[1]] = (ncN[r[1]] || 0) + 1) <= 1).reverse().map(r => r.join(':')).join('\n');
+  const db = dbForData();
   try {
     const out = await callOR([
       { role: 'system', content: DATA_SYS },
