@@ -94,8 +94,13 @@ function userPrompt(ctx) {
 /* ---------- OpenRouter ---------- */
 async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG.model } = {}) {
   if (!CFG.key) throw new Error('OpenRouter API 키가 없습니다 (⚙ 설정)');
+  // 응답 없음 방지: 첫 응답 30초, 글이 들어오다 20초 멈추면 끊고 오류 → 다른 모델로 재시도
+  const ac = new AbortController(); let timer;
+  const arm = ms => { clearTimeout(timer); timer = setTimeout(() => ac.abort(), ms); };
+  arm(30000);
+  try {
   const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-    method: 'POST',
+    method: 'POST', signal: ac.signal,
     headers: { Authorization: 'Bearer ' + CFG.key, 'Content-Type': 'application/json', 'X-Title': 'HoloStory' },
     body: JSON.stringify({ model, messages, stream, max_tokens: max, temperature: model === CFG.dataModel ? .2 : .85 })
   });
@@ -111,6 +116,7 @@ async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG
   for (;;) {
     const { value, done } = await rd.read();
     if (done) break;
+    arm(20000);
     buf += dec.decode(value, { stream: true });
     const parts = buf.split('\n'); buf = parts.pop();
     for (const l of parts) {
@@ -122,6 +128,15 @@ async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG
     }
   }
   return out;
+  } catch (e) { throw ac.signal.aborted ? new Error(`응답 없음 (모델: ${model})`) : e; }
+  finally { clearTimeout(timer); }
+}
+// 예비 모델: 지금 모델이 응답 없음·오류일 때 자동으로 바꿔 한 번 더
+const BACKUPS = [/^google\/gemini-[\d.]+-flash$/, /^deepseek\/deepseek-chat/, /^anthropic\/claude-haiku/, /^mistralai\/mistral-large/];
+function backupModel() {
+  const ids = LIVE?.ids || MODELS;
+  for (const t of BACKUPS) { const m = ids.find(id => t.test(id) && id !== CFG.model); if (m) return m; }
+  return null;
 }
 
 /* ---------- 세이브 (이 기기 브라우저 슬롯 + JSON 파일 백업) ---------- */
@@ -221,9 +236,14 @@ const makeSil = { pending: new Set() };
 window.AI = {
   async request(ctx) {
     if (!CFG.key) { if (!ctx.prefetch) toast('API 키 없음 → 더미 진행 (⚙ 설정)'); return mockAI(ctx); }
-    const tap = $('tap');
-    return callOR([{ role: 'system', content: systemPrompt(ctx) }, { role: 'user', content: userPrompt(ctx) }],
-      { onChunk: ctx.prefetch ? null : s => { tap.textContent = `◌ 수신 중… ${s.length}자`; } });
+    const tap = $('tap'), msgs = [{ role: 'system', content: systemPrompt(ctx) }, { role: 'user', content: userPrompt(ctx) }];
+    const run = model => callOR(msgs, { model, onChunk: ctx.prefetch ? null : s => { tap.textContent = `◌ 수신 중… ${s.length}자`; } });
+    try { const out = await run(CFG.model); if (out.trim()) return out; throw new Error('빈 응답'); }
+    catch (e) {
+      const bk = backupModel(); if (!bk) throw e;
+      if (!ctx.prefetch) toast(`${e.message} → ${bk}로 다시 시도`);
+      return run(bk);
+    }
   },
   async translate(ko, lang) {
     if (!CFG.key) return mockTranslate(ko);
