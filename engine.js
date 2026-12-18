@@ -253,9 +253,10 @@ function addSay(it) {
   scrollEnd();
 }
 function updateTap() {
+  document.body.classList.toggle('explore', !!G.waiting); document.body.classList.toggle('away', !!G.home);
   const t = $('tap');
   t.classList.toggle('loading', G.loading);
-  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.waiting ? '↶↷ 둘러보고 · 대상을 눌러 조사 · 버튼이나 입력으로 행동' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
+  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.waiting ? '‹ › 둘러보고 · 대상을 눌러 조사 · 버튼이나 입력으로 행동' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
 
@@ -386,6 +387,7 @@ function tidyScene() {
   if (!G.curLoc) return;
   const before = G.scene.length;
   G.scene = G.scene.filter(o => !o.obj || !o.loc || o.loc === G.curLoc);
+  if (G.home && ![...G.home.keys()].some(id => G.scene.some(o => o.id === id && o.obj))) G.home = null; // 장소가 바뀌면 이동 기준점 초기화
   if (G.scene.length !== before) renderScene();
 }
 async function request(o) {
@@ -571,7 +573,7 @@ const SIZE = { person: [1.7, .55], wolf: [.9, 1.2], beast: [1.6, 1.6], bird: [.4
   pillar: [4.5, .9], altar: [1.1, 2], gate: [5, 4], wall: [3, 6], window: [1.5, 1.2], stairs: [2.5, 3], table: [.8, 1.6], tree: [6, 3], rock: [1.2, 1.8], statue: [2.6, 1], torch: [1.8, .35], crate: [.8, .8], bed: [.7, 2], building: [10, 8], car: [1.5, 4] };
 const polar = o => ({ d: Math.hypot(o.x, o.z), a: Math.atan2(o.x, o.z) * 180 / Math.PI });
 const distCat = d => d < 4 ? 'near' : d < 10 ? 'mid' : 'far';
-const posCat = a => Math.abs(a) > 120 ? 'b' : a < -60 ? 'sl' : a > 60 ? 'sr' : a < -27 ? 'l' : a < -8 ? 'cl' : a <= 8 ? 'c' : a <= 27 ? 'cr' : 'r';
+const posCat = a => Math.abs(a) > 120 ? 'b' : a < -45 ? 'sl' : a > 45 ? 'sr' : a < -27 ? 'l' : a < -8 ? 'cl' : a <= 8 ? 'c' : a <= 27 ? 'cr' : 'r';
 function seeObj(a) {
   if (!a.id) return;
   const icon = String(a.icon || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -665,7 +667,7 @@ function renderScene() {
   let tag = el.querySelector('.place'); if (!tag) { tag = document.createElement('div'); tag.className = 'place'; el.append(tag); }
   const L = (G.db || []).find(r => r[0] === 'L' && r[1] === G.curLoc);
   tag.textContent = L ? [L[2], DICT.get(L[3]), DICT.get(L[4])].filter(Boolean).join(' · ') : '';
-  const W = el.clientWidth || 360, H = el.clientHeight || 240, F = H * .5, FX = W * .6, horizon = H * .62, eye = 1.6;
+  const W = el.clientWidth || 360, H = el.clientHeight || 240, F = H * .5, FX = W * .5, horizon = H * .62, eye = 1.6;
   const keep = new Set();
   (G.scene || []).forEach(o => {
     if (o.x == null) { const ang = (ANG[o.pos] ?? 0) * Math.PI / 180, d = DEP[o.dist] ?? 6; o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } // 옛 세이브
@@ -963,7 +965,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.1';
+const APP_VER = '6.2';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1181,25 +1183,26 @@ function objMenu(id, x, y) {
   m.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; e.stopPropagation(); m.hidden = true; SFX.click(); if (b.dataset.a === '#go') walkTo(id); else send(b.dataset.a); };
 }
 document.addEventListener('click', e => { const m = $('objMenu'); if (m && !m.hidden && !m.contains(e.target)) m.hidden = true; }, true);
-/* 이동 버튼: AI를 부르지 않는 주인공 이동·회전(행동이 아님). 이동 내역은 다음 요청 때 AI에게 알려 줌 */
-G.moves = [];
+/* 둘러보기(탐색 순간에만): 좌우 화살표로 90°씩 돌고, 이동은 정해진 길만 — 방 가운데 ↔ 눌러서 '다가간다' 한 대상 앞.
+   AI를 부르지 않음(행동 아님). 이동 내역은 다음 요청 때 AI에게 알려 줌 */
+G.moves = []; G.home = null;
 function myMove(kind, id) {
   if (G.loading || G.busy || $('game').hidden) return;
   dropPrefetch(); faceOff();
   const t = id && (G.scene || []).find(o => o.id === id);
-  if (t) { moveMe({ to: id }); G.moves.push(`${t.label} 앞으로 감`); }
-  else if (kind === 'f') { moveMe({ dir: 'f', m: 2 }); G.moves.push('앞으로 두어 걸음'); }
-  else { turnMe(kind); G.moves.push({ l: '왼쪽으로 돎', r: '오른쪽으로 돎', back: '뒤돌아봄' }[kind]); }
+  if (t) { if (!G.home) G.home = new Map(G.scene.map(o => [o.id, { x: o.x, z: o.z, h: o.h }])); moveMe({ to: id }); G.moves.push(`${t.label} 앞으로 감`); }
+  else if (kind === 'home') {
+    if (!G.home) return; const snap = snapScene();
+    G.scene.forEach(o => { const p = G.home.get(o.id); if (p) Object.assign(o, p); }); G.home = null; tweenFrom(snap); G.moves.push('제자리로 물러남');
+  } else { turnMe(kind); G.moves.push({ l: '왼쪽으로 돎', r: '오른쪽으로 돎' }[kind]); }
   if (G.moves.length > 8) G.moves.shift();
   SFX.click(); updateTap();
 }
 const walkTo = id => myMove(null, id);
-(() => {
-  const pad = document.createElement('div'); pad.id = 'movePad';
-  pad.innerHTML = [['l', '↶'], ['f', '▲'], ['back', '⟲'], ['r', '↷']].map(([k, t]) => `<button class="hbtn" data-mv="${k}" aria-label="${{ l: '왼쪽으로 돌기', f: '앞으로', back: '뒤돌기', r: '오른쪽으로 돌기' }[k]}">${t}</button>`).join('');
-  pad.onclick = e => { const b = e.target.closest('[data-mv]'); if (b) { e.stopPropagation(); myMove(b.dataset.mv); } };
-  $('stage').append(pad);
-})();
+[['l', '‹', '왼쪽으로 돌기'], ['r', '›', '오른쪽으로 돌기'], ['home', '▾ 물러나기', '제자리로']].forEach(([k, t, n]) => {
+  const b = document.createElement('button'); b.className = 'mvBtn mv-' + k; b.textContent = t; b.setAttribute('aria-label', n);
+  b.onclick = e => { e.stopPropagation(); myMove(k); }; $('stage').append(b);
+});
 $('story').addEventListener('click', e => {
   if (G.busy || G.loading || G.popup) return;
   const hid = hitScene(e.clientX, e.clientY);

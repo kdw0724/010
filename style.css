@@ -435,5 +435,9 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 #objMenu { position: fixed; z-index: 80; width: 160px; display: grid; gap: 4px; padding: 8px; border-radius: 12px; background: rgba(6, 20, 40, .95); border: 1px solid var(--line-dim); }
 #objMenu b { font-size: .8rem; color: #cfe6f5; text-align: center; }
 #objMenu .hbtn { font-size: .82rem; padding: .45em .6em; }
-#movePad { position: absolute; right: 8px; top: 6px; z-index: 300; display: grid; grid-template-columns: repeat(4, 30px); gap: 4px; pointer-events: auto; }
-#movePad .hbtn { padding: 0; height: 28px; font-size: .9rem; opacity: .75; }
+/* 둘러보기 화살표: 탐색 순간에만 시야 좌우 가장자리에 */
+.mvBtn { display: none; position: absolute; z-index: 300; pointer-events: auto; border: 0; color: #cfe0ee; background: rgba(10, 25, 45, .45); }
+.mv-l, .mv-r { top: 21%; transform: translateY(-50%); width: 34px; height: 64px; font-size: 2rem; line-height: 1; border-radius: 8px; }
+.mv-l { left: 4px; } .mv-r { right: 4px; }
+.mv-home { top: calc(42% - 30px); left: 50%; transform: translateX(-50%); padding: 3px 12px; font-size: .78rem; border-radius: 12px; }
+body.explore .mv-l, body.explore .mv-r, body.explore.away .mv-home { display: block; }
