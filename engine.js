@@ -566,9 +566,11 @@ function seeObj(a) {
   const bear = polar(o).a, tgt = a.face && (G.scene || []).find(x => x.id === a.face);
   o.h = tgt ? Math.atan2(tgt.x - o.x, tgt.z - o.z) * 180 / Math.PI
     : { me: bear + 180, away: bear, l: bear - 90, r: bear + 90 }[a.face] ?? prev?.h ?? (o.obj ? 180 : bear + 180);
+  const walk = prev && (Math.hypot(prev.x - o.x, prev.z - o.z) > .3 || Math.abs((prev.h ?? 0) - (o.h ?? 0)) > 5), snap = walk ? snapScene() : null;
   if (prev) Object.assign(prev, o); else G.scene.push(o);
   ['obj', 'live'].forEach(t => { const list = G.scene.filter(x => !!x.obj === (t === 'obj')); const cap = t === 'obj' ? 8 : 6; if (list.length > cap) G.scene = G.scene.filter(x => !list.slice(0, list.length - cap).includes(x)); });
-  renderScene();
+  // 이미 보이던 대상이 자리를 옮기면 걸어오듯(거리에 비례한 시간) 이동
+  if (walk) { const p0 = snap.get(o.id), dist = p0 ? Math.hypot(p0.x - o.x, p0.z - o.z) : 2; tweenFrom(snap, Math.min(2200, 500 + dist * 280)); } else renderScene();
 }
 // 주인공 이동: to=대상 id(그 바로 앞·뒤로) 또는 dir=f|b|l|r + m(미터) / 회전: turn dir=l|r|back
 function moveMe(a) {
@@ -589,22 +591,23 @@ function moveMe(a) {
 }
 function turnMe(dir) { const snap = snapScene(); rotateBy({ l: -90, r: 90, back: 180, bl: -135, br: 135 }[dir] ?? 0); tweenFrom(snap); }
 // 이동·회전을 0.8초에 걸쳐 부드럽게 (매 프레임 다시 투영)
-const snapScene = () => new Map((G.scene || []).map(o => [o.id, { x: o.x, z: o.z, h: o.h }]));
+// 화면에 보이는 좌표(_x,_z,_h: 움직이는 중간값)와 실제 좌표(x,z,h)를 분리 → 연속 동작이 겹쳐도 엉키지 않음
+const snapScene = () => new Map((G.scene || []).map(o => [o.id, { x: o._x ?? o.x, z: o._z ?? o.z, h: o._h ?? o.h }]));
 let TW = 0;
-function tweenFrom(snap) {
-  const tgt = new Map((G.scene || []).map(o => [o.id, { x: o.x, z: o.z, h: o.h }])), t0 = performance.now(), my = ++TW;
+function tweenFrom(snap, ms = 800) {
+  const t0 = performance.now(), my = ++TW;
   const el = $('scene'); el?.classList.add('tween');
   const f = now => {
     if (my !== TW) return;
-    const k = Math.min(1, (now - t0) / 800), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-    (G.scene || []).forEach(o => { const a = snap.get(o.id), b = tgt.get(o.id); if (!a || !b) return;
+    const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+    (G.scene || []).forEach(o => { const a = snap.get(o.id), b = o; if (!a) return;
       // 회전은 주인공 기준 극좌표로 보간해야 호를 그리며 돎
       const pa = polar(a), pb = polar(b); let da = pb.a - pa.a; if (da > 180) da -= 360; if (da < -180) da += 360;
       const ang = (pa.a + da * e) * Math.PI / 180, d = pa.d + (pb.d - pa.d) * e;
-      if (Math.abs(da) > 1) { o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } else { o.x = a.x + (b.x - a.x) * e; o.z = a.z + (b.z - a.z) * e; }
-      if (a.h != null && b.h != null) { let dh = (b.h - a.h) % 360; if (dh > 180) dh -= 360; if (dh < -180) dh += 360; o.h = a.h + dh * e; } });
+      if (Math.abs(da) > 1) { o._x = d * Math.sin(ang); o._z = d * Math.cos(ang); } else { o._x = a.x + (b.x - a.x) * e; o._z = a.z + (b.z - a.z) * e; }
+      if (a.h != null && b.h != null) { let dh = (b.h - a.h) % 360; if (dh > 180) dh -= 360; if (dh < -180) dh += 360; o._h = a.h + dh * e; } });
     renderScene();
-    if (k < 1) requestAnimationFrame(f); else { (G.scene || []).forEach(o => { const b = tgt.get(o.id); if (b) Object.assign(o, b); }); renderScene(); el?.classList.remove('tween'); }
+    if (k < 1) requestAnimationFrame(f); else { (G.scene || []).forEach(o => { delete o._x; delete o._z; delete o._h; }); renderScene(); el?.classList.remove('tween'); }
   };
   requestAnimationFrame(f);
 }
@@ -621,6 +624,7 @@ function renderScene() {
   const keep = new Set();
   (G.scene || []).forEach(o => {
     if (o.x == null) { const ang = (ANG[o.pos] ?? 0) * Math.PI / 180, d = DEP[o.dist] ?? 6; o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } // 옛 세이브
+    const L = o; o = o._x != null ? { ...L, x: L._x, z: L._z, h: L._h ?? L.h } : L; // 움직이는 중이면 중간 위치로 그림
     if (o.obj && SHAPES[o.icon]) { render3D(el, o, W, H, F, FX, horizon, eye); keep.add(o.id); return; }
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
@@ -876,7 +880,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.6';
+const APP_VER = '4.7';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -944,8 +948,8 @@ const MOCK = {
 <see id="pl1" kind="obj" icon="pillar" label="기둥" dist="mid" pos="l"/><see id="pl2" kind="obj" icon="pillar" label="기둥" dist="mid" pos="r"/>양옆으로 굵은 석조 기둥이 줄지어 천장을 받치고 있었다.
 <see id="gt" kind="obj" icon="gate" label="큰 문" dist="far" pos="c"/>저 멀리 정면에는 닫힌 거대한 문.
 오른쪽 기둥들 위로는 2층 회랑이 어둡게 이어져 있었다.
-<see id="pri" icon="person" label="??" dist="mid" pos="cl"/>"깨어났군요, 이방인."
-흰 로브를 입은 남자가 다가왔다.
+<see id="pri" icon="person" label="??" dist="far" pos="cl"/>"깨어났군요, 이방인."
+<see id="pri" dist="mid" pos="cl"/>흰 로브를 입은 남자가 천천히 다가왔다.
 심장이 쿵쾅거렸다. 꿈이라기엔 돌바닥이 너무 차가웠다.
 <see id="pri" icon="person" label="신관" dist="near" pos="cl"/>"저는 이 신전의 신관 엘런입니다. 놀라셨겠지요."
 <choices>"여, 여기가 어디예요…?" 하고 더듬더듬 묻는다</choices>
