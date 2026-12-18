@@ -279,6 +279,8 @@ function instant(it) {
 function drainInstant() { while (G.queue.length && instant(G.queue[0])) G.queue.shift(); }
 
 function step() {
+  // 시간이 한 줄 흐름: 머무는(stay) 창이 아니면 창은 닫힘
+  if (!G.popup && !G.popStay && !$('popup').hidden) closePopup();
   while (G.queue.length) {
     const it = G.queue.shift();
     if (instant(it)) continue;
@@ -673,7 +675,7 @@ function rotateBy(deg) {
 }
 // 이야기 AI에게 보내는 현재 시야 (주인공 기준)
 const POSN = { l: '왼쪽', cl: '왼앞', c: '정면', cr: '오른앞', r: '오른쪽', sl: '왼편(시야 밖)', sr: '오른편(시야 밖)', b: '등 뒤(시야 밖)' };
-const sceneText = () => (G.scene || []).map(o => { const p = polar(o), oc = !o.obj && occluder(o); return `${o.label}(${o.id}) ${POSN[posCat(p.a)]} ${p.d.toFixed(0)}m${oc ? ` (${oc.label}에 가려 안 보임)` : ''}`; }).join(', ') || '(없음)';
+const sceneText = () => (!$('popup').hidden && G.popStay ? `(시스템 창 '${$('popTitle').textContent}'이(가) 눈앞에 떠서 시야를 가리고 있음) ` : '') + ((G.scene || []).map(o => { const p = polar(o), oc = !o.obj && occluder(o); return `${o.label}(${o.id}) ${POSN[posCat(p.a)]} ${p.d.toFixed(0)}m${oc ? ` (${oc.label}에 가려 안 보임)` : ''}`; }).join(', ') || '(없음)');
 function renderScene() {
   const el = $('scene'); if (!el) return;
   // 배경은 도형으로 채우지 않고 장소 이름·분위기만 글자로 (숲·시장 같은 복잡한 곳)
@@ -903,6 +905,8 @@ function openPopup(it) {
   });
   SFX.ding();
 }
+// 창 자체를 눌러도(버튼 말고) 아무 데나 누른 것과 같음 = 다음으로 진행
+$('popup').addEventListener('click', e => { if (e.target.closest('button')) return; if (G.popup) { nudgePop(); return; } $('stage').dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: -1, clientY: -1 })); });
 const nudgePop = () => { const w = $('popup').firstElementChild; w.classList.remove('nudge'); void w.offsetWidth; w.classList.add('nudge'); };
 function closePopup() { $('popup').hidden = true; G.popup = false; G.popStay = false; updateTap(); }
 
@@ -981,7 +985,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '7.5';
+const APP_VER = '7.6';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
