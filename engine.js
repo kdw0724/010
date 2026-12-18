@@ -777,7 +777,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.4';
+const APP_VER = '4.5';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -872,8 +872,12 @@ const MOCK = {
 <d>I:POT:회복약(?):-1:,S:HP:+20</d>
 <view type="blood" off="1"/>쓰고 비린 맛에 헛구역질이 올라왔다.
 그런데 허벅지의 화끈거림이 거짓말처럼 조금 가라앉았다.</timeline>`,
-    `<timeline>회랑 위에서 쇠붙이가 부딪히는 소리가 났다.
-<fx type="slash" at="ar"/>신전 기사가 계단을 뛰어올라 궁수에게 검을 휘둘렀다.
+    `<timeline>기둥 너머로 고개를 살짝 내밀었다.
+<move dir="r" m="1.5"/>회랑 위의 복면 궁수가 다시 활시위를 당기고 있었다.
+<see id="kn" icon="person" label="??" dist="far" pos="cr" face="ar"/>그때 갑옷 차림의 누군가가 회랑 계단을 뛰어올랐다.
+<see id="kn" label="신전 기사"/>"신전 기사단이다! 활을 내려놔라!"
+<fx type="clash" at="kn"/>쨍— 쇠붙이가 부딪히는 소리가 회랑을 울렸다.
+<fx type="slash" at="ar"/>기사의 검이 궁수를 향해 내리그어졌다.
 복면을 쓴 사내가 비명을 지르며 물러섰다.
 <d>S:WILL:+5,P:p01:신전 습격:EVT03:ST_ACT:,F:shd:그림자 길드:FAC04:-40:ATT_WNT</d>
 "쳇, 각성자였나."
