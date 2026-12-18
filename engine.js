@@ -198,7 +198,7 @@ function parse(raw) {
     else if (tag === 'move') items.push({ t: 'move', a });
     else if (tag === 'turn') items.push({ t: 'turn', dir: a.dir || body });
     else if (tag === 'look') items.push({ t: 'look', id: a.at || body });
-    else if (tag === 'wait') items.push({ t: 'wait' });
+    else if (tag === 'wait') items.push({ t: 'wait', opts: String(body || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4) });
     else if (tag === 'face') items.push({ t: 'face', id: a.id || body, emo: a.emo, off: a.off === '1' });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
@@ -255,7 +255,7 @@ function addSay(it) {
 function updateTap() {
   const t = $('tap');
   t.classList.toggle('loading', G.loading);
-  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.waiting ? '✎ 당신의 차례 — 직접 행동을 입력하세요' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
+  t.textContent = G.loading ? '◌ 미래 타임라인 생성 중…' : G.busy ? '' : G.waiting ? '↶↷ 둘러보고 · 대상을 눌러 조사 · 버튼이나 입력으로 행동' : $('choices').children.length ? '▼ 행동 버튼을 눌러 진행 (다른 행동은 직접 입력)' : G.queue.some(i => !['d', 'fx'].includes(i.t)) ? '▼ 터치하여 진행' : '▼ 터치 = 가만히 지켜보기';
 }
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
 
@@ -290,9 +290,11 @@ async function show(it) {
   else if (it.t === 'choices') renderChoices(it.opts);
   else if (it.t === 'wait') { // 열린 상황: 다음 행동은 유저가 직접 (퍼즐·추리·중요한 결정)
     G.waiting = true; G.queue.length = 0; clearChoices();
+    // 탐색 선택지(방을 둘러본다·안에 들어가 본다 등): 정답이 아닌 '어디를 볼지' 정도. 누르면 그 행동으로 새로 씀
+    (it.opts || []).forEach(t => { const b = document.createElement('button'); b.className = 'hbtn choice open'; b.textContent = t; b.onclick = () => { SFX.click(); send(t); }; $('choices').append(b); });
     const s = document.createElement('button'); s.className = 'hbtn choice stay'; s.textContent = '… 가만히';
     s.onclick = () => { SFX.click(); send('아무것도 하지 않고 가만히 상황을 지켜본다', 'stay'); };
-    $('choices').append(s); $('act').placeholder = '어떻게 할까? 직접 행동·대사 입력'; updateTap();
+    $('choices').append(s); updateTap();
   }
   else if (it.t === 'popup') {
     // 시야를 가리는 창 대신: 경고는 몸의 감각(본문·시야 연출)으로 이미 전달되므로 생략, 나머지는 글 흐름 속 얇은 줄
@@ -961,7 +963,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.0';
+const APP_VER = '6.1';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1086,7 +1088,7 @@ const MOCK = {
 <t tone="shout">"60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."</t>
 <t tone="thought">침착해. 분명 나갈 방법이 있어.</t>
 <d>L:r01:지하 밀실:TER03:ATM02:NT_CL,P:p01:밀실 탈출:EVT05:ST_ACT:</d>
-<wait/></timeline>`,
+<wait>방 안을 천천히 둘러본다|책상 앞으로 가 본다|철문에 귀를 대 본다</wait></timeline>`,
     `<timeline>녹슨 서랍이 끼익 소리를 내며 열렸다.
 안에는 찢어진 사진 한 장과 작은 열쇠가 있었다.
 <d>I:CLU:찢어진 사진:+1:뒷면에 '4·1·7',I:KEY:작은 놋쇠 열쇠:+1:서랍용 자물쇠</d>
