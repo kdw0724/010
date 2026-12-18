@@ -300,10 +300,10 @@ async function show(it) {
     s.onclick = () => { SFX.click(); send('아무것도 하지 않고 가만히 상황을 지켜본다', 'stay'); };
     $('choices').append(s); updateTap();
   }
-  else if (it.t === 'note') { // 주인공 눈에 보이는 글(문구·표지판·쪽지·각인): 내용을 그대로 보여 줌
-    const p = document.createElement('p'); p.className = 'ln win note';
-    p.innerHTML = (it.title ? `<b>${esc(it.title)}</b>` : '') + esc(it.body);
-    $('lines').append(p); G.log.push(`[${it.title || '글'}] ${it.body.replace(/\n/g, ' / ')}`); scrollEnd();
+  else if (it.t === 'note') { // 주인공 눈에 보이는 글: 글로 묘사하지 않고 시야(위쪽)에 그대로 보여 줌 = 시야 공유
+    let n = $('sceneNote'); if (!n) { n = document.createElement('div'); n.id = 'sceneNote'; n.onclick = e => { e.stopPropagation(); n.hidden = true; }; $('stage').append(n); }
+    n.innerHTML = (it.title ? `<b>${esc(it.title)}</b>` : '') + esc(it.body); n.hidden = false; n.dataset.loc = G.curLoc || '';
+    G.log.push(`[${it.title || '보이는 글'}] ${it.body.replace(/\n/g, ' / ')}`); SFX.click?.(); step(); return;
   }
   else if (it.t === 'popup') {
     // 시야를 가리는 창 대신: 경고는 몸의 감각(본문·시야 연출)으로 이미 전달되므로 생략, 나머지는 글 흐름 속 얇은 줄
@@ -377,6 +377,7 @@ function send(text, kind = 'input') {
   if (!text || G.loading || G.busy) return false;
   if (G.popup && kind !== 'popup') { nudgePop(); return false; }
   G.waiting = false; if (!G.popStay) closePopup();
+  if ($('sceneNote')) $('sceneNote').hidden = true; // 행동하면 시선이 옮겨감
   window.AI?.snapshot?.(); dropPrefetch();
   G.queue.length = 0; clearChoices();
   const author = kind === 'input' && G.author;
@@ -398,6 +399,7 @@ function tidyScene() {
   if (!G.curLoc) return;
   const before = G.scene.length;
   G.scene = G.scene.filter(o => !o.obj || !o.loc || o.loc === G.curLoc);
+  const nt = $('sceneNote'); if (nt && nt.dataset.loc && nt.dataset.loc !== G.curLoc) nt.hidden = true;
   if (G.home && ![...G.home.keys()].some(id => G.scene.some(o => o.id === id && o.obj))) G.home = null; // 장소가 바뀌면 이동 기준점 초기화
   if (G.scene.length !== before) renderScene();
 }
@@ -979,7 +981,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '7.0';
+const APP_VER = '7.1';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
