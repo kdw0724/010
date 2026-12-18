@@ -102,8 +102,9 @@ const DICT = (() => {
         default: return false;
       }
     });
-    // 인물 변화 이력은 등장 인물당 최근 2건만
-    const nc = G.db.filter(r => r[0] === 'NC' && who.has(r[1])).reverse().filter(r => (ncCount[r[1]] = (ncCount[r[1]] || 0) + 1) <= 2).reverse();
+    // 과거 변화 이력은 저장만: 현재 상태는 N·VL 행에 이미 반영됨. 막 바뀐(최근 1일 내) 변화 1건만 '왜 이런지' 설명용으로
+    const today = +((G.db.find(r => r[0] === 'TM') || [])[1] || 0);
+    const nc = G.db.filter(r => r[0] === 'NC' && who.has(r[1]) && +r[2] >= today - 1).reverse().filter(r => (ncCount[r[1]] = (ncCount[r[1]] || 0) + 1) <= 1).reverse();
     // 핵심 대사: 등장 인물당 최근 2개(총 6개) · 기억: 중대(3)이거나 등장 인물·현재 장소 관련, 최근 5개
     const qc = {};
     const qs = G.db.filter(r => r[0] === 'Q' && who.has(r[1])).reverse().filter(r => (qc[r[1]] = (qc[r[1]] || 0) + 1) <= 2).slice(0, 6).reverse();
@@ -194,9 +195,8 @@ const DICT = (() => {
   // 종료 사건 · 비중 없는 사망 단역 · 회수된 복선 · 오래된 인물 변화 이력 → 연대기로 병합 후 활성 DB에서 삭제
   function gc() {
     const recent = G.log.slice(-30).join(' ');
-    const out = [], ncKeep = {};
+    const out = [];
     G.db.forEach(r => { if (r[0] === 'PL' && ['DONE', 'ALT'].includes(r[5])) r._old = (r._old || 0) + 1; });
-    [...G.db].reverse().forEach(r => { if (r[0] === 'NC' || r[0] === 'Q') { const c = r[0] + r[1]; ncKeep[c] = (ncKeep[c] || 0) + 1; r._n = ncKeep[c]; } });
     const moLow = G.db.filter(r => r[0] === 'MO' && r[4] !== '3'), moCut = new Set(moLow.slice(0, Math.max(0, moLow.length - 12)));
     G.db = G.db.filter(r => {
       const done = (r[0] === 'P' && ['ST_CMP', 'ST_IGN'].includes(r[4]) && !recent.includes(r[2]))
@@ -204,10 +204,9 @@ const DICT = (() => {
         || (r[0] === 'N' && r[11] === 'C' && !recent.includes(r[2]) && !(G.scene || []).some(o => o.label === r[2]))
         || (r[0] === 'FS' && r[3] === 'REVEAL')
         || (r[0] === 'PL' && ['DONE', 'ALT'].includes(r[5]) && r._old)
-        || (r[0] === 'NC' && r._n > 3)
-        || (r[0] === 'Q' && r._n > 4)
+        // 인물 변화 이력(NC)·핵심 대사(Q)는 지우지 않고 보관만(기록 패널에서 열람), 불러오기는 filter가 최근 것만
         || moCut.has(r);
-      delete r._n; if (done) delete r._old;
+      if (done) delete r._old;
       if (done) out.push(decode(r));
       return !done;
     });

@@ -287,7 +287,7 @@ async function dataPass(raw, ctx) {
   const text = String(raw || '').replace(/<d>[\s\S]*?<\/d>|<fx[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim();
   if (!text) return;
   const ncN = {};
-  const db = [...G.db].reverse().filter(r => r[0] !== 'NC' || (ncN[r[1]] = (ncN[r[1]] || 0) + 1) <= 2).reverse().map(r => r.join(':')).join('\n') || '(비어 있음)';
+  const db = [...G.db].reverse().filter(r => !['NC', 'Q'].includes(r[0]) || (ncN[r[0] + r[1]] = (ncN[r[0] + r[1]] || 0) + 1) <= (r[0] === 'NC' ? 1 : 2)).reverse().map(r => r.join(':')).join('\n') || '(비어 있음)';
   const dict = Object.entries(G.dict).map(([k, v]) => k + '=' + v).join(', ') || '없음';
   const out = await callOR([
     { role: 'system', content: DATA_SYS },
