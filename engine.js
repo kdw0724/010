@@ -10,6 +10,9 @@ const LS = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
 };
 const icon = n => `<svg class="ic"><use href="#i-${n}"/></svg>`;
+// 선택 연출 설정 (기본 모두 꺼짐, ⚙ 설정에서 켬): amb 환경음 · vib 진동 · locTitle 장소 표시 · approach 접근 긴장
+const opt = k => typeof CFG !== 'undefined' && !!CFG[k];
+const vib = p => { if (opt('vib')) navigator.vibrate?.(p); };
 
 /* ---------- 상수 ---------- */
 const GENRES = {
@@ -67,6 +70,7 @@ const SFX = (() => {
     slash: () => noise(.22, { vol: .3, freq: 3000, type: 'bandpass', q: .8 }),
     whoosh: () => noise(.3, { vol: .25, freq: 1500, type: 'bandpass', q: 2 }),
     magic: () => [880, 1108.7, 1318.5, 1760].forEach((f, i) => tone(f, .4, { vol: .05, at: i * .07 })),
+    drip: () => tone(1800 + Math.random() * 900, .12, { vol: .05, to: 700 }),
     heart: () => { tone(62, .14, { vol: .45, to: 40 }); tone(58, .14, { vol: .35, to: 38, at: .2 }); },
     unlock: () => { try { ctx(); } catch {} }
   };
@@ -117,7 +121,7 @@ const FX = (() => {
 
   return {
     shake, flash,
-    hit() { shake(); flash('radial-gradient(transparent 30%, rgba(255,20,50,.6))'); SFX.thud(); navigator.vibrate?.(120); spray(W / 2, H * .45, 40, '#ff4060', 6, .15, 45); },
+    hit() { shake(); flash('radial-gradient(transparent 30%, rgba(255,20,50,.6))'); SFX.thud(); vib(120); spray(W / 2, H * .45, 40, '#ff4060', 6, .15, 45); },
     slash() { SFX.slash(); flash('rgba(200,240,255,.18)'); trail(W * .08, H * .22, W * .92, H * .66, '#bfefff', 6, 170, .75); setTimeout(() => trail(W * .88, H * .18, W * .15, H * .72, '#7fd8ff', 4, 150, .7), 110); spray(W / 2, H * .45, 26, '#cdf3ff', 5, 0, 35); },
     arrow() { SFX.whoosh(); trail(-30, H * .34, W + 30, H * .44, '#ffd27a', 3, 230, .35); },
     magic() { SFX.magic(); for (let i = 0; i < 60; i++) parts.push({ x: W / 2 + (Math.random() - .5) * W * .7, y: H * .72 + Math.random() * H * .22, vx: (Math.random() - .5) * .6, vy: -1 - Math.random() * 2.5, g: -.01, life: 80, max: 80, r: 1 + Math.random() * 3, color: Math.random() < .5 ? '#5ad1ff' : '#a98bff' }); kick(); },
@@ -233,7 +237,7 @@ async function show(it) {
     // 불가항력 자동 연타: 입력 차단 후 0.3초 간격 확정 출력
     G.busy = true; document.body.classList.add('bursting'); updateTap();
     for (let i = 0; i < it.lines.length; i++) {
-      addLine(it.lines[i], 'burst'); SFX.tick(); navigator.vibrate?.(25);
+      addLine(it.lines[i], 'burst'); SFX.tick(); vib(25);
       if (i < it.lines.length - 1) await sleep(300);
     }
     await sleep(150);
@@ -355,6 +359,8 @@ function applyCode(code) {
     G.dict[p[1]] = p.slice(2).join(':'); LS.set('dict', G.dict); toast(`사전 등록: ${p[1]}`);
   } else if (DB_LABEL[k] && p[1]) {
     const i = G.db.findIndex(r => r[0] === k && r[1] === p[1]);
+    if (k === 'L' && opt('locTitle') && G.curLoc !== p[1]) showLoc(p);
+    if (k === 'L') G.curLoc = p[1];
     if (i >= 0) G.db[i] = p; else G.db.push(p);
   }
 }
@@ -381,6 +387,67 @@ function setView(type, off) {
   renderView();
 }
 let heartTimer = 0;
+/* ---------- 선택 연출: 장소 표시 · 접근 긴장 ---------- */
+function showLoc(r) {
+  const el = document.createElement('div');
+  el.className = 'loc-title';
+  el.innerHTML = `<b>${esc(r[2] || '')}</b><small>${esc(window.DICT ? [DICT.get(r[3]), String(r[5] || '').split('_').map(DICT.get).join(' ')].filter(Boolean).join(' · ') : '')}</small>`;
+  document.body.append(el); setTimeout(() => el.remove(), 3200);
+}
+function approach(dist) {
+  const el = document.createElement('div');
+  el.className = 'vw-approach ' + dist; $('view').append(el);
+  SFX.heart(); vib(dist === 'near' ? [60, 80, 60] : 40);
+  setTimeout(() => el.remove(), 1400);
+}
+
+/* ---------- 환경음 (Web Audio 합성, 파일 0개) ---------- */
+function ambKind(v, loc) {
+  if (!opt('amb') || $('game').hidden || G.muted) return '';
+  if (v.has('underwater')) return 'water';
+  if (v.has('rain')) return 'rain';
+  const ter = loc?.[3] || '';
+  if (ter === 'TER03' || ter === 'TER02') return 'cave';
+  if (ter === 'TER04' || ter === 'TER05') return 'wind';
+  if (ter === 'TER01') return 'crowd';
+  return '';
+}
+const AMB = (() => {
+  let ac, cur = '', nodes = null;
+  const make = kind => {
+    ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+    const n = ac.sampleRate * 3, buf = ac.createBuffer(1, n, ac.sampleRate), ch = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < n; i++) { const w = Math.random() * 2 - 1; last = kind === 'rain' || kind === 'crowd' ? w : (last + .02 * w) / 1.02; ch[i] = kind === 'rain' || kind === 'crowd' ? w : last * 3.5; }
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = buf; src.loop = true;
+    const P = { rain: ['highpass', 1200, .05], wind: ['lowpass', 500, .35], cave: ['lowpass', 180, .5], crowd: ['bandpass', 700, .025], water: ['lowpass', 260, .45] }[kind];
+    f.type = P[0]; f.frequency.value = P[1]; g.gain.value = 0;
+    src.connect(f); f.connect(g); g.connect(ac.destination); src.start();
+    g.gain.linearRampToValueAtTime(P[2], ac.currentTime + 2);
+    let lfo = null;
+    if (kind === 'wind' || kind === 'water') { // 바람 세기 출렁임
+      lfo = ac.createOscillator(); const lg = ac.createGain();
+      lfo.frequency.value = kind === 'wind' ? .15 : .3; lg.gain.value = kind === 'wind' ? 300 : 80;
+      lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+    }
+    let drip = kind === 'cave' ? setInterval(() => { if (Math.random() < .5) SFX.drip?.(); }, 2600) : 0;
+    return { src, g, lfo, drip };
+  };
+  const stop = () => {
+    if (!nodes) return;
+    const { src, g, lfo, drip } = nodes; nodes = null; clearInterval(drip);
+    try { g.gain.linearRampToValueAtTime(0, ac.currentTime + 1.2); setTimeout(() => { src.stop(); lfo?.stop(); }, 1300); } catch {}
+  };
+  return {
+    set(kind) {
+      if (kind === cur) return;
+      cur = kind; stop();
+      if (kind) try { if (ac?.state === 'suspended') ac.resume(); nodes = make(kind); } catch {}
+    }
+  };
+})();
+
 function renderView() {
   const v = new Set(G.views || []);
   if ('HP' in (G.st || {}) && G.st.HP / (MAX.HP || 100) <= .3 && G.genre) v.add('lowhp');
@@ -396,7 +463,8 @@ function renderView() {
     document.body.className = document.body.className.replace(/\bvw-\S+/g, '').trim();
     list.forEach(t => document.body.classList.add('vw-' + t));
   }
-  if (v.has('lowhp') && !heartTimer) heartTimer = setInterval(() => SFX.heart(), 1100);
+  AMB.set(ambKind(v, loc));
+  if (v.has('lowhp') && !heartTimer) heartTimer = setInterval(() => { SFX.heart(); vib([40, 120, 40]); }, 1100);
   if (!v.has('lowhp') && heartTimer) { clearInterval(heartTimer); heartTimer = 0; }
 }
 
@@ -418,6 +486,8 @@ function seeObj(a) {
   if (icon && !hasSil(icon)) window.AI?.makeSil?.(icon, a.label);
   const o = { id: a.id, icon: icon || 'unknown', label: a.label || '??', dist: a.dist || 'mid', hostile: a.hostile === '1' };
   const i = G.scene.findIndex(x => x.id === o.id);
+  const prev = i >= 0 ? G.scene[i] : null;
+  if (opt('approach') && o.hostile && (!prev || prev.dist !== o.dist) && o.dist !== 'far') approach(o.dist);
   if (i >= 0) G.scene[i] = o; else G.scene.push(o);
   if (G.scene.length > 6) G.scene.shift();
   renderScene();
@@ -671,7 +741,7 @@ function mockTranslate(ko) {
 /* ---------- 시작/메뉴 ---------- */
 function startGame(g) {
   SFX.unlock();
-  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
+  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], curLoc: null, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
   enterGame();
   renderHUD();
   request({ kind: 'start', action: null });
@@ -714,7 +784,7 @@ $('btnHud').addEventListener('click', e => { e.stopPropagation(); SFX.click(); d
 document.querySelectorAll('[data-panel]').forEach(b => b.addEventListener('click', () => openPanel(b.dataset.panel)));
 $('panClose').onclick = closePanel;
 $('panel').addEventListener('click', e => { if (e.target === $('panel')) closePanel(); });
-$('btnMute').onclick = () => { setMute(!G.muted); SFX.click(); toast(G.muted ? '음소거' : '소리 켬'); };
+$('btnMute').onclick = () => { setMute(!G.muted); renderView(); SFX.click(); toast(G.muted ? '음소거' : '소리 켬'); };
 $('btnMenu').onclick = () => {
   if (!confirm('시작 화면으로 돌아갈까요? (현재 진행은 저장되지 않습니다)')) return;
   G.queue.length = 0; dropPrefetch(); document.body.classList.remove('hud-open'); $('game').hidden = true; $('start').hidden = false; renderView();

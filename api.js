@@ -1,6 +1,6 @@
 'use strict';
 /* api.js — OpenRouter 스트리밍 · 프롬프트 조립 · 세이브 슬롯/파일 백업 · Undo 스냅샷 · 원고 추출 */
-const CFG = Object.assign({ key: '', model: 'deepseek/deepseek-v4-flash-0731', dataModel: '', slot: 'slot1', autosave: true }, LS.get('cfg', {}));
+const CFG = Object.assign({ key: '', model: 'deepseek/deepseek-v4-flash-0731', dataModel: '', slot: 'slot1', autosave: true, amb: false, vib: false, locTitle: false, approach: false }, LS.get('cfg', {}));
 const MODELS = ['deepseek/deepseek-v4-flash-0731', 'deepseek/deepseek-chat', 'nousresearch/hermes-3-llama-3.1-70b', 'mistralai/mistral-large-2411', 'anthropic/claude-haiku-5.5', 'google/gemini-2.5-flash'];
 if (!CFG.dataModel) CFG.dataModel = 'google/gemini-2.5-flash'; // 목록 조회 전 임시값 → 아래 loadModels가 최신 Gemini Flash로 교체
 const AUTO_DATA = !LS.get('cfg', {}).dataModel;
@@ -313,6 +313,11 @@ PANELS.api = ['⚙ 설정 · 세이브', () => {
     <p class="muted">${LIVE ? `OpenRouter 모델 ${LIVE.ids.length}개 확인됨 — 칸을 비우고 누르면 목록이 뜹니다` : '모델 목록 불러오는 중…'}</p>
     <label>세이브 슬롯 이름<input class="panel-input" name="slot" value="${esc(CFG.slot)}"></label>
     <label class="row"><input type="checkbox" name="autosave" ${CFG.autosave ? 'checked' : ''}> 매 턴 자동 저장</label>
+    <h4>선택 연출 (기본 꺼짐)</h4>
+    <label class="row"><input type="checkbox" name="amb" ${CFG.amb ? 'checked' : ''}> 환경음 — 장소·날씨에 맞춘 비/바람/동굴/군중/물속 소리</label>
+    <label class="row"><input type="checkbox" name="vib" ${CFG.vib ? 'checked' : ''}> 진동 — 피격·연타·심장박동·접근</label>
+    <label class="row"><input type="checkbox" name="locTitle" ${CFG.locTitle ? 'checked' : ''}> 장소 표시 — 새 장소 진입 시 이름이 잠깐 떠오름</label>
+    <label class="row"><input type="checkbox" name="approach" ${CFG.approach ? 'checked' : ''}> 접근 긴장 — 적대 대상이 다가오면 화면이 조여옴</label>
     <button class="hbtn">설정 저장</button>
   </form>
   <h4>세이브 (이 기기에 저장)</h4>
@@ -329,7 +334,8 @@ $('panBody').addEventListener('submit', e => {
   if (e.target.id !== 'apiForm') return;
   e.preventDefault();
   const f = new FormData(e.target);
-  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], dataModel: f.get('dataModel').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave') });
+  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], dataModel: f.get('dataModel').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave'), amb: !!f.get('amb'), vib: !!f.get('vib'), locTitle: !!f.get('locTitle'), approach: !!f.get('approach') });
+  renderView();
   saveCfg(); SFX.ding();
   const bad = LIVE ? [CFG.model, CFG.dataModel].filter(m => m && !LIVE.ids.includes(m)) : [];
   toast(bad.length ? `⚠ OpenRouter에 없는 모델: ${bad.join(', ')}` : '설정 저장됨');
