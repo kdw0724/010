@@ -660,7 +660,8 @@ function renderScene() {
   (G.scene || []).forEach(o => {
     if (o.x == null) { const ang = (ANG[o.pos] ?? 0) * Math.PI / 180, d = DEP[o.dist] ?? 6; o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } // 옛 세이브
     const L = o; o = o._x != null ? { ...L, x: L._x, z: L._z, h: L._h ?? L.h } : L; // 움직이는 중이면 중간 위치로 그림
-    if (o.obj) { renderBox(el, o, W, F, FX, horizon, eye); keep.add(o.id); return; }
+    // 전투·조사에 쓰이는 소품(기둥·상자·탁자 등)은 입체 모양, 건물·여관 같은 큰 배경이나 모르는 사물은 이름 상자
+    if (o.obj) { if (SHAPES[o.icon] && o.icon !== 'building') { el.querySelector(`.obox[data-id="${CSS.escape(o.id)}"]`)?.remove(); render3D(el, o, W, H, F, FX, horizon, eye); } else renderBox(el, o, W, F, FX, horizon, eye); keep.add(o.id); return; }
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
     if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
@@ -734,7 +735,7 @@ function clipNear(poly, near) {
 }
 // 사물은 아주 단순하게: 이름이 적힌 상자 하나 (실제 크기·거리에 맞춘 크기와 위치만)
 function renderBox(el, o, W, F, FX, horizon, eye) {
-  let d = el.querySelector(`.o3d[data-id="${CSS.escape(o.id)}"]`);
+  let d = el.querySelector(`.obox[data-id="${CSS.escape(o.id)}"]`);
   if (o.z < .8) { if (d) d.style.opacity = 0; return; }
   const [hm, wm] = SIZE[o.icon] || (G.silSize || {})[o.icon] || [1, 1], zc = Math.max(o.z, 1.3);
   const sx = W / 2 + o.x * FX / o.z, base = horizon + eye * F / zc, hp = Math.max(14, hm * F / zc), wp = Math.max(24, wm * FX / zc * .9);
@@ -760,7 +761,7 @@ function render3D(el, o, W, H, F, FX, horizon, eye) {
         fill: `rgb(${col.map(q => Math.round(q * k * fog + 8 * (1 - fog))).join(',')})` });
     });
   });
-  let s = el.querySelector(`.o3d[data-id="${CSS.escape(o.id)}"]`);
+  let s = el.querySelector(`svg.o3d[data-id="${CSS.escape(o.id)}"]`);
   if (!s) { s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'o3d'); s.dataset.id = o.id; el.append(s); }
   s.setAttribute('width', W); s.setAttribute('height', H);
   s.style.zIndex = 100 - Math.round(Math.max(o.z, 0) * 3);
@@ -952,7 +953,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.5';
+const APP_VER = '5.6';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
