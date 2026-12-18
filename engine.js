@@ -597,6 +597,7 @@ const PANELS = {
       <h4>원본 코드</h4><div class="code">${G.db.map(r => esc(r.join(':'))).join('<br>')}</div>` : '<p class="muted">아직 기록 없음</p>'}
     ${G.db.length && window.DICT ? `<h4>자동 해독 (AI에 주입되는 형태)</h4><ul class="list">${G.db.map(r => `<li>${esc(DICT.decode(r))}</li>`).join('')}</ul>` : ''}
     ${G.chronicle ? `<h4>장기 연대기</h4><p class="muted">${esc(G.chronicle)}</p>` : ''}
+    ${(G.ledger || []).length && window.DICT ? `<h4>연대기 원장 (최근 ${Math.min(30, G.ledger.length)}줄)</h4><ul class="list">${G.ledger.slice(-30).reverse().map(h => `<li><span class="code">${esc(h)}</span><small>${esc(DICT.decodeH(h))}</small></li>`).join('')}</ul>` : ''}
     <h4>동적 사전 (DICT)</h4>${Object.keys(G.dict).length ? `<div class="code">${Object.entries(G.dict).map(([k, v]) => esc(k + ' = ' + v)).join('<br>')}</div>` : '<p class="muted">등록된 신규 코드 없음</p>'}`]
 };
 function openPanel(name) {
@@ -742,7 +743,7 @@ function mockTranslate(ko) {
 /* ---------- 시작/메뉴 ---------- */
 function startGame(g) {
   SFX.unlock();
-  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], curLoc: null, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
+  Object.assign(G, { genre: g, lang: $('lang').value, st: { ...GENRES[g].stats }, buffs: {}, inv: [], skills: [], clues: [], db: [], log: [], chronicle: '', scene: [], wounds: {}, views: [], ledger: [], curLoc: null, vitals: GENRES[g].vitals, queue: [], turn: 0, mockIdx: 0, busy: false, loading: false });
   enterGame();
   renderHUD();
   window.AI?.onStart?.();

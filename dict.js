@@ -94,9 +94,50 @@ const DICT = (() => {
     return [...rows, ...nc].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
   }
 
+  /* ---------- 연대기 원장 H: 한 장면 = 토큰 한 줄 ----------
+     D3d 시간(일차+a새벽 d낮 e저녁 n밤) · @L2 장소 · +N5 등장/만남 · -N5 떠남/헤어짐 · xN5 사망
+     P4 해당 사건 · E9!s 사건유형+결과(v승리 d패배 k살해 s구출 c완료 f실패 r도주 t합의 b배신)
+     N5h+30 호감 · N5e8 감정 · N5r5 관계 · N5t2 트라우마 · N5l+10 충성/신뢰
+     F2~F3w 세력관계(a동맹 w전쟁 t교역 v종속 r경쟁 n중립 h비밀협력 c휴전) · F2p-10 세력 평판
+     $I3+1 아이템 획득/소실 · ?S2 복선 심음 ?S2h 암시 ?S2r 회수 · Mf+5 주인공 명성 · Mk3 주인공이 비밀X3를 알게 됨 */
+  const TOD = { a: '새벽', d: '낮', e: '저녁', n: '밤' };
+  const RES = { v: '승리', d: '패배', k: '살해', s: '구출', c: '완료', f: '실패', r: '도주', t: '합의', b: '배신' };
+  const NATTR = { h: '호감', e: '감정', r: '관계', t: '트라우마', l: '신뢰' };
+  const FREL = { a: '동맹', w: '전쟁', t: '교역', v: '종속', r: '경쟁', n: '중립', h: '비밀협력', c: '휴전' };
+  const TOK = /D(\d+)([aden])?|@(L\d+)|([+\-x])(N\d+)|E(\d+)(?:!([a-z]))?|(N\d+)([hertl])([+\-]?\d+)|(F\d+)~(F\d+)([a-z])|(F\d+)p([+\-]\d+)|\$(I\d+)([+\-]\d+)|\?(S\d+)([hr])?|M([fk])([+\-]?\w+)|(P\d+)/g;
+  const anyName = id => { const r = G.db.find(x => x[1] === id); return r ? (r[2] || id) : id; };
+  function decodeH(code) {
+    const out = [];
+    String(code).replace(TOK, (m, d, td, l, sg, sn, et, er, an, aa, av, f1, f2, fr, fp, fpv, it, iq, fs, fst, mk, mv, pr) => {
+      if (d) out.push(`${d}일차${td ? ' ' + TOD[td] : ''}`);
+      else if (l) out.push(anyName(l));
+      else if (sg) out.push(`${anyName(sn)} ${{ '+': '등장', '-': '떠남', x: '사망' }[sg]}`);
+      else if (et) out.push(`${get('EVT' + et.padStart(2, '0'))}${er ? '→' + (RES[er] || er) : ''}`);
+      else if (an) {
+        const v = aa === 'e' ? get('EMO' + av.replace(/\D/g, '').padStart(2, '0')) : aa === 'r' ? get('R' + av.replace(/\D/g, '').padStart(2, '0')) : aa === 't' ? get('T' + av.replace(/\D/g, '').padStart(2, '0')) : av;
+        out.push(`${anyName(an)} ${NATTR[aa]} ${v}`);
+      }
+      else if (f1) out.push(`${anyName(f1)}↔${anyName(f2)} ${FREL[fr] || fr}`);
+      else if (fp) out.push(`${anyName(fp)} 평판 ${fpv}`);
+      else if (it) out.push(`${anyName(it)} ${+iq > 0 ? '획득' : '소실'}${Math.abs(iq) > 1 ? ' ×' + Math.abs(iq) : ''}`);
+      else if (fs) out.push(`복선「${anyName(fs)}」${{ h: '암시', r: '회수' }[fst] || '심음'}`);
+      else if (mk) out.push(mk === 'f' ? `주인공 명성 ${mv}` : `주인공이 비밀「${anyName('X' + mv.replace(/\D/g, ''))}」을 알게 됨`);
+      else if (pr) out.push(`사건「${anyName(pr)}」`);
+      return m;
+    });
+    return out.join(' · ') || code;
+  }
+  // 다음 신규 ID (데이터 AI가 겹치지 않게 쓰도록 알려줌)
+  function nextIds() {
+    const max = {};
+    G.db.forEach(r => [r[1], r[2]].forEach(id => { const m = /^([NLFPISX])(\d+)$/.exec(id || ''); if (m) max[m[1]] = Math.max(max[m[1]] || 0, +m[2]); }));
+    return 'NLFPISX'.split('').map(p => p + ((max[p] || 0) + 1)).join(' ');
+  }
+
   function context() {
     const rows = filter();
-    return rows.length ? rows.map(r => '- ' + decode(r)).join('\n') : '- (기록 없음)';
+    const led = (G.ledger || []).slice(-8).map(h => '- ' + decodeH(h)).join('\n');
+    return (rows.length ? rows.map(r => '- ' + decode(r)).join('\n') : '- (기록 없음)') + (led ? `\n[최근 연대기]\n${led}` : '');
   }
 
   // 종료 사건 · 비중 없는 사망 단역 · 회수된 복선 · 오래된 인물 변화 이력 → 연대기로 병합 후 활성 DB에서 삭제
@@ -113,9 +154,11 @@ const DICT = (() => {
       if (done) out.push(decode(r));
       return !done;
     });
+    // 연대기 원장이 40줄을 넘으면 오래된 20줄을 해독해 장기 연대기로
+    if ((G.ledger || []).length > 40) out.push(...G.ledger.splice(0, 20).map(decodeH));
     if (out.length) G.chronicle = ((G.chronicle ? G.chronicle + ' / ' : '') + out.join(' / ')).slice(-2500);
     return out.length;
   }
 
-  return { BASE, LABEL, ORDER, get, key, decode, filter, context, gc };
+  return { BASE, LABEL, ORDER, get, key, decode, decodeH, nextIds, filter, context, gc };
 })();

@@ -110,7 +110,7 @@ async function callOR(messages, { stream = true, max = 900, onChunk, model = CFG
 const SAVES_KEY = 'saves';
 const allSaves = () => LS.get(SAVES_KEY, {});
 function packState() {
-  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals, views: G.views || [], world: G.world, plot: G.plot };
+  return { st: G.st, buffs: G.buffs, inv: G.inv, skills: G.skills, clues: G.clues, db: G.db, chronicle: G.chronicle || '', lang: G.lang, turn: G.turn, laws: G.laws, dict: G.dict, scene: G.scene || [], wounds: G.wounds || {}, vitals: G.vitals, views: G.views || [], world: G.world, plot: G.plot, ledger: G.ledger || [] };
 }
 function saveSlot(silent) {
   if (!G.genre || !G.log.length) return;
@@ -127,6 +127,7 @@ function applySave(slot, sv) {
   if (s.dict) { G.dict = s.dict; LS.set('dict', G.dict); }
   if (s.world) { G.world = s.world; LS.set('world', G.world); }
   if (s.plot) { G.plot = s.plot; LS.set('plot', G.plot); }
+  G.ledger = s.ledger || [];
   enterGame();
   log.forEach(t => addLine(t.startsWith('▶ ') ? t.slice(2) : t, t.startsWith('▶ ') ? 'act' : undefined));
   toast(`💾 ${slot} 불러옴`);
@@ -259,6 +260,14 @@ TM:일차:DAWN/DY/DUSK/NT   (시간이 흐르면 갱신)
 PG:단계1~5:진척%:다음 목표   (AI 전체 플롯 대비 현재 위치)
 ME:항목:값   (주인공의 칭호·평판·소문·약점·소지 비밀 등)
 SS:현재 장면 요약   (매 턴 반드시 1줄, 80자 이내. 장소·누가·무엇을·긴장 포인트)
+H:연대기 토큰   (매 턴 반드시 1~3줄. 일어난 일을 시간순 토큰으로 압축. 공백 없이 붙여도 됨)
+  D3d 시간(일차+a새벽/d낮/e저녁/n밤) @L2 장소 +N5 등장·만남 -N5 떠남·헤어짐 xN5 사망 P4 관련 사건
+  E9!s 사건유형번호(EVT)+결과(v승리 d패배 k살해 s구출 c완료 f실패 r도주 t합의 b배신)
+  N5h+30 호감 N5e8 감정(EMO) N5r5 관계(R) N5t2 트라우마(T) N5l+10 신뢰
+  F2~F3w 세력관계(a동맹 w전쟁 t교역 v종속 r경쟁 n중립 h비밀협력 c휴전) F2p-10 세력평판
+  $I3+1 아이템 획득/소실 ?S2 복선심음 ?S2h 암시 ?S2r 회수 Mf+5 주인공 명성 Mk3 주인공이 비밀X3를 알게 됨
+  예) D3d@L2+N5E9!sN5h+30N5e8N5r5-N5  = 3일차 낮 숲길에서 리아를 만나 구출 성공, 호감+30 애정 친구, 헤어짐
+ID 규칙: 신규 대상은 반드시 접두어+번호 ID를 쓴다 — 인물 N, 장소 L, 세력 F, 사건 P, 아이템 I, 복선 S(FS의 ID), 비밀 X(SC의 ID). 연대기 토큰에서 참조하려면 같은 턴에 해당 행(N/L/F/P/FS/SC)도 함께 출력한다.
 기본 사전에 없는 새 트라우마/환경/사건유형/상태이상/감정이 필요하면 새 코드를 만들고 DICT:코드:뜻 을 출력한다.`;
 
 async function dataPass(raw, ctx) {
@@ -270,11 +279,14 @@ async function dataPass(raw, ctx) {
   const dict = Object.entries(G.dict).map(([k, v]) => k + '=' + v).join(', ') || '없음';
   const out = await callOR([
     { role: 'system', content: DATA_SYS },
-    { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[AI 전체 플롯]\n${G.plot?.ai || '(없음)'}\n[결말 플롯] ${G.plot?.ending || '(없음)'}\n[현재 DB]\n${db}\n[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
+    { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[AI 전체 플롯]\n${G.plot?.ai || '(없음)'}\n[결말 플롯] ${G.plot?.ending || '(없음)'}\n[다음 신규 ID] ${DICT.nextIds()}\n[최근 연대기]\n${(G.ledger || []).slice(-5).join('\n') || '(없음)'}\n[현재 DB]\n${db}\n[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
   ], { stream: false, max: 900, model: CFG.dataModel });
   if (G.turn < turn) return; // 그 사이 되돌리기됨
-  const codes = out.split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, '')).filter(l => /^(L|P|N|F|FR|NR|NC|FS|SC|TM|PG|SS|ME|DICT):/.test(l));
+  const lines = out.split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, ''));
+  const codes = lines.filter(l => /^(L|P|N|F|FR|NR|NC|FS|SC|TM|PG|SS|ME|DICT):/.test(l));
   codes.forEach(applyCode);
+  const hs = lines.filter(l => /^H:/.test(l)).map(l => l.slice(2).trim()).filter(Boolean);
+  if (hs.length) { G.ledger = [...(G.ledger || []), ...hs]; codes.push(...hs); }
   if (codes.length) { toast(`📚 데이터 AI: DB ${codes.length}건 갱신`); autosave(); }
   if ((G.chronicle || '').length > 700) await compressChronicle();
 }
