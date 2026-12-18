@@ -553,7 +553,7 @@ function renderScene() {
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
     if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
     const [hm, wm] = SIZE[o.icon] || SIZE.unknown, zc = Math.max(z, 1.3);
-    const hp = Math.max(8, hm * F / zc), wp = Math.max(6, wm * FX / zc * .9), base = horizon + eye * F / zc;
+    const hp = Math.max(8, hm * F / zc), wp = STRETCH.has(o.icon) ? Math.max(6, wm * FX / zc * .9) : hp, base = horizon + eye * F / zc;
     if (!d) { d = document.createElement('div'); d.dataset.id = o.id; el.append(d); }
     const p = polar(o), known = o.label && o.label !== '??';
     d.className = `sil ${distCat(p.d)}${o.hostile ? ' hostile' : ''}${o.obj ? ' obj' : ''}`;
@@ -564,7 +564,9 @@ function renderScene() {
   el.querySelectorAll('.sil').forEach(d => { if (!keep.has(d.dataset.id)) d.remove(); });
 }
 // 실루엣 그림을 실제 비율로 늘려 그리기 위해 (원근에 따라 위아래 길이가 달라짐)
-document.querySelectorAll('symbol[id^="s-"]').forEach(s => s.setAttribute('preserveAspectRatio', 'none'));
+// 건물·구조물만 실제 비율로 늘림. 사람·동물·물건은 비율 유지(둠 스프라이트처럼 찌그러지지 않게)
+const STRETCH = new Set(['pillar', 'wall', 'gate', 'building', 'stairs', 'window', 'door', 'tree', 'statue', 'torch']);
+STRETCH.forEach(n => document.getElementById('s-' + n)?.setAttribute('preserveAspectRatio', 'none'));
 window.addEventListener('resize', () => renderScene());
 
 /* ---------- 신체 표시: bar(게임 HUD) / body(부상 부위) / none ---------- */
@@ -719,7 +721,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.1';
+const APP_VER = '4.2';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {

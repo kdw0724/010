@@ -393,3 +393,7 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 #scene .sil { transition: left .9s ease, top .9s ease, opacity .6s; }
 #scene .sil svg { transition: width .9s ease, height .9s ease; }
 #scene .sil span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); }
+
+/* 인물·생물: 체스 말처럼 둥근 입체 음영 (빛은 왼쪽 위) */
+#scene .sil:not(.obj) svg { fill: url(#g-ally); filter: drop-shadow(0 0 4px rgba(120, 220, 255, .45)); }
+#scene .sil.hostile:not(.obj) svg { fill: url(#g-foe); filter: drop-shadow(0 0 5px rgba(255, 80, 110, .55)); }
