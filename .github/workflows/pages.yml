@@ -18,7 +18,7 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-      - run: mkdir site && cp index.html style.css *.js manifest.json site/ && cp -r icons site/
+      - run: mkdir site && cp index.html style.css *.js manifest.json version.json site/ && cp -r icons site/
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
