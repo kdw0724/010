@@ -967,7 +967,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.5';
+const APP_VER = '6.6';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1206,6 +1206,7 @@ const walkTo = id => myMove(null, id);
   const b = document.createElement('button'); b.className = 'mvBtn mv-' + k; b.textContent = t; b.setAttribute('aria-label', n);
   b.onclick = e => { e.stopPropagation(); myMove(k); }; $('stage').append(b);
 });
+$('stage').prepend($('view')); // 시야 효과는 시야 영역(위쪽) 안에서만, 아래 글은 그대로
 $('story').addEventListener('click', e => {
   if (G.busy || G.loading || G.popup) return;
   const hid = exploreMode() && hitScene(e.clientX, e.clientY); // 눌러서 조사는 조사형 이야기에서만
