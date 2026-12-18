@@ -183,7 +183,7 @@ const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
 function parse(raw) {
   const items = [];
   const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
-  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn|look)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn|look|face)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
   let last = 0, m;
   while ((m = re.exec(s))) {
     pushText(s.slice(last, m.index));
@@ -198,6 +198,7 @@ function parse(raw) {
     else if (tag === 'move') items.push({ t: 'move', a });
     else if (tag === 'turn') items.push({ t: 'turn', dir: a.dir || body });
     else if (tag === 'look') items.push({ t: 'look', id: a.at || body });
+    else if (tag === 'face') items.push({ t: 'face', id: a.id || body, off: a.off === '1' });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
     else if (tag === 'view') items.push({ t: 'view', type: a.type || body, off: a.off === '1' });
     else if (tag === 't') { if (body) items.push({ t: 'line', text: body.replace(/<[^>]*>/g, ''), tone: a.tone }); }
@@ -265,7 +266,8 @@ function instant(it) {
   if (it.t === 'move') { moveMe(it.a); return true; }
   if (it.t === 'turn') { turnMe(it.dir); return true; }
   if (it.t === 'look') { lookAt(it.id); return true; }
-  if (it.t === 'gone') { G.scene = G.scene.filter(o => o.id !== it.id); renderHUD(); return true; }
+  if (it.t === 'gone') { faceOff(it.id); G.scene = G.scene.filter(o => o.id !== it.id); renderHUD(); return true; }
+  if (it.t === 'face') { if (it.off) faceOff(); else faceOn(it.id); return true; }
   if (it.t === 'view') { setView(it.type, it.off); return true; }
   return false;
 }
@@ -547,6 +549,7 @@ const ANG = { l: -36, cl: -17, c: 0, cr: 17, r: 36 };
 const DEP = { near: 2.6, mid: 6, far: 14 };
 // 실제 크기 [높이 m, 너비 m]
 const SIZE = { person: [1.7, .55], wolf: [.9, 1.2], beast: [1.6, 1.6], bird: [.4, .6], dragon: [6, 8], skull: [.3, .3], slime: [.6, .8], door: [2.2, 1.1], chest: [.6, .9], fire: [.8, .8], item: [.35, .35], unknown: [1.6, .8],
+  woman: [1.65, .5], knight: [1.85, .65], robe: [1.75, .6], elf: [1.8, .5], goblin: [1.1, .6], orc: [2.1, .9], child: [1.2, .4], skeleton: [1.75, .5],
   pillar: [4.5, .9], altar: [1.1, 2], gate: [5, 4], wall: [3, 6], window: [1.5, 1.2], stairs: [2.5, 3], table: [.8, 1.6], tree: [6, 3], rock: [1.2, 1.8], statue: [2.6, 1], torch: [1.8, .35], crate: [.8, .8], bed: [.7, 2], building: [10, 8], car: [1.5, 4] };
 const polar = o => ({ d: Math.hypot(o.x, o.z), a: Math.atan2(o.x, o.z) * 180 / Math.PI });
 const distCat = d => d < 4 ? 'near' : d < 10 ? 'mid' : 'far';
@@ -568,6 +571,7 @@ function seeObj(a) {
   const bear = polar(o).a, tgt = a.face && (G.scene || []).find(x => x.id === a.face);
   o.h = tgt ? Math.atan2(tgt.x - o.x, tgt.z - o.z) * 180 / Math.PI
     : { me: bear + 180, away: bear, l: bear - 90, r: bear + 90 }[a.face] ?? prev?.h ?? (o.obj ? 180 : bear + 180);
+  if (FACE === o.id && polar(o).d > 4) faceOff();
   // 곁에 온 인물이 더 가까운 큰 사물(기둥 등)에 가려지면, 그 사물 옆으로 살짝 비켜 세움 (멀리 있는 적의 엄폐는 그대로)
   if (!o.obj) { const oc = occluder(o); if (oc && polar(o).d < 4.5) { const po = polar(oc), pl = polar(o), side = pl.a >= po.a ? 1 : -1, na = (po.a + side * (oc.half + 9)) * Math.PI / 180; o.x = pl.d * Math.sin(na); o.z = pl.d * Math.cos(na); } }
   const walk = prev && (Math.hypot(prev.x - o.x, prev.z - o.z) > .3 || Math.abs((prev.h ?? 0) - (o.h ?? 0)) > 5), snap = walk ? snapScene() : null;
@@ -590,6 +594,7 @@ function occluder(t) {
 }
 // 주인공 이동: to=대상 id(그 바로 앞·뒤로) 또는 dir=f|b|l|r + m(미터) / 회전: turn dir=l|r|back
 function moveMe(a) {
+  faceOff();
   const snap = snapScene();
   let dx = 0, dz = 0;
   const t = a.to && (G.scene || []).find(x => x.id === a.to);
@@ -656,8 +661,10 @@ function renderScene() {
     // 앞·뒤·옆 구분: 대상이 바라보는 방향과 주인공이 보는 방향의 차이
     let rel = ((o.h ?? p.a + 180) - p.a) % 360; if (rel > 180) rel -= 360; if (rel < -180) rel += 360;
     const side = Math.abs(rel) > 45 && Math.abs(rel) < 135, flip = side && rel < 0;
-    let ic = hasSil(o.icon) ? o.icon : 'unknown';
-    if (ic === 'person') ic = Math.abs(rel) <= 45 ? 'person-b' : side ? 'person-s' : 'person';
+    // 앞모습(눈빛 있음) / 뒷모습(-b: 눈빛 없음) / 옆모습(사람은 전용 그림, 나머지는 뒷모습 실루엣을 방향 반전)
+    const sb = SIL_ALIAS[o.icon] || (hasSil(o.icon) ? o.icon : 'unknown');
+    const back = document.getElementById(`s-${sb}-b`) ? sb + '-b' : sb;
+    const ic = Math.abs(rel) <= 45 ? back : side ? (document.getElementById(`s-${sb}-s`) ? sb + '-s' : back) : sb;
     d.innerHTML = `<svg style="width:${wp}px;height:${hp}px${flip && !o.obj ? ';transform:scaleX(-1)' : ''}"><use href="#s-${esc(ic)}"/></svg><i class="sh"></i><span>${known ? esc(o.label) : '??'}</span>`;
     keep.add(o.id);
   });
@@ -744,6 +751,30 @@ function render3D(el, o, W, H, F, FX, horizon, eye) {
 // 건물·구조물만 실제 비율로 늘림. 사람·동물·물건은 비율 유지(둠 스프라이트처럼 찌그러지지 않게)
 const STRETCH = new Set(['pillar', 'wall', 'gate', 'building', 'stairs', 'window', 'door', 'tree', 'statue', 'torch']);
 STRETCH.forEach(n => document.getElementById('s-' + n)?.setAttribute('preserveAspectRatio', 'none'));
+// 아이와 해골은 사람 실루엣을 크기만 달리해 씀. 눈빛이 있는 그림은 눈빛을 뺀 뒷모습(-b)을 자동으로 만듦
+const SIL_ALIAS = { child: 'person', skeleton: 'person', man: 'person', soldier: 'knight', priest: 'robe', mage: 'robe', girl: 'woman' };
+document.querySelectorAll('symbol[id^="s-"]').forEach(sym => {
+  if (!sym.querySelector('.eye') || /-s$/.test(sym.id) || document.getElementById(sym.id + '-b')) return;
+  const b = sym.cloneNode(true); b.id = sym.id + '-b'; b.querySelectorAll('.eye').forEach(e => e.remove()); sym.after(b);
+});
+
+/* ---------- 미연시식 클로즈업: 곁에 와서 대화하는 인물을 상반신으로 크게 ----------
+   일러스트가 있으면(G.portraits[이름]) 그림, 없으면 실루엣 상반신 */
+let FACE = null;
+G.portraits = LS.get('portraits', {});
+function faceOn(id) {
+  const o = (G.scene || []).find(x => x.id === id); if (!o) return;
+  FACE = id;
+  const base = SIL_ALIAS[o.icon] || (hasSil(o.icon) ? o.icon : 'person'), img = (G.portraits || {})[o.label];
+  const box = $('portrait'); box.hidden = false; box.classList.toggle('hostile', !!o.hostile);
+  box.querySelector('.pt-fig').innerHTML = img ? `<img src="${esc(img)}" alt="">` : `<svg viewBox="5 -0.5 14 14" preserveAspectRatio="xMidYMin meet"><use href="#s-${esc(base)}"/></svg>`;
+  box.querySelector('.pt-name').textContent = o.label && o.label !== '??' ? o.label : '??';
+  $('scene').classList.add('focus');
+}
+function faceOff(id) {
+  if (id && FACE !== id) return;
+  FACE = null; $('portrait').hidden = true; $('scene').classList.remove('focus');
+}
 window.addEventListener('resize', () => renderScene());
 
 /* ---------- 신체 표시: bar(게임 HUD) / body(부상 부위) / none ---------- */
@@ -898,7 +929,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.0';
+const APP_VER = '5.1';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -966,10 +997,10 @@ const MOCK = {
 <see id="pl1" kind="obj" icon="pillar" label="기둥" dist="mid" pos="l"/><see id="pl2" kind="obj" icon="pillar" label="기둥" dist="mid" pos="r"/>양옆으로 굵은 석조 기둥이 줄지어 천장을 받치고 있었다.
 <see id="gt" kind="obj" icon="gate" label="큰 문" dist="far" pos="c"/>저 멀리 정면에는 닫힌 거대한 문.
 오른쪽 기둥들 위로는 2층 회랑이 어둡게 이어져 있었다.
-<see id="pri" icon="person" label="??" dist="far" pos="cl"/>"깨어났군요, 이방인."
+<see id="pri" icon="robe" label="??" dist="far" pos="cl"/>"깨어났군요, 이방인."
 <see id="pri" dist="mid" pos="cl"/>흰 로브를 입은 남자가 천천히 다가왔다.
 심장이 쿵쾅거렸다. 꿈이라기엔 돌바닥이 너무 차가웠다.
-<see id="pri" icon="person" label="신관" dist="near" pos="cl"/>"저는 이 신전의 신관 엘런입니다. 놀라셨겠지요."
+<see id="pri" icon="robe" label="신관" dist="near" pos="cl"/><face id="pri"/>"저는 이 신전의 신관 엘런입니다. 놀라셨겠지요."
 <choices>"여, 여기가 어디예요…?" 하고 더듬더듬 묻는다</choices>
 <d>L:L1:빛의 신전:TER02:ATM03:DY_CL,N:N1:신관 엘런:1:INFJ:1w9-T00:ENV03:R02:20:EMO07:이방인 보호:A</d></timeline>`,
     `<timeline>"빛의 신전입니다. 당신은 신탁에 따라 이곳에 내려온 이방인이지요."
@@ -977,7 +1008,7 @@ const MOCK = {
 신관이 제단 옆에 놓인 낡은 장검을 가리켰다.
 "이방인께선 무기를 손에 쥐면 길이 열린다고 합니다. 억지로 권하진 않겠습니다만."
 <d>I:SWD:낡은 장검:0:</d>
-그때, 오른쪽 기둥 너머 2층 회랑에서 무언가 번뜩였다.
+<face off="1"/>그때, 오른쪽 기둥 너머 2층 회랑에서 무언가 번뜩였다.
 <see id="ar" icon="person" label="??" dist="far" pos="r" hostile="1"/><fx type="arrow" from="ar"/><burst>쉭— 공기를 가르는 소리.|화살이 허벅지에 박혔다.|"으아악!"|다리가 꺾이며 무릎이 바닥에 부딪혔다.</burst>
 <d>S:HP:-25,B:BLD:1,W:LLEG:2</d><view type="blood"/>뜨거운 것이 허벅지를 타고 흘러내렸다.
 머릿속이 하얘졌다. 숨이 제대로 쉬어지지 않았다.
@@ -987,7 +1018,7 @@ const MOCK = {
 두 번째 화살이 방금 있던 자리에 꽂혔다.
 <see id="ar" icon="person" label="복면 궁수" dist="mid" pos="r" hostile="1"/>"2층 회랑이다! 놈을 막아라!"
 오른쪽 뒤편에서 다급한 발소리가 다가왔다.
-<see id="pri" icon="person" label="신관" dist="near" pos="r" face="me"/>몸을 잔뜩 웅크린 신관이 기둥 옆으로 미끄러져 들어왔다.
+<see id="pri" icon="robe" label="신관" dist="near" pos="r" face="me"/>몸을 잔뜩 웅크린 신관이 기둥 옆으로 미끄러져 들어왔다.
 <see id="pri" dist="near" pos="r"/>그가 품에서 작은 유리병을 꺼내 손에 쥐여 주었다.
 "회복약입니다! 마셔요, 어서!"
 <d>I:POT:회복약(?):+1:신관이 준 병</d>
@@ -997,7 +1028,7 @@ const MOCK = {
 그런데 허벅지의 화끈거림이 거짓말처럼 조금 가라앉았다.</timeline>`,
     `<timeline>기둥 너머로 고개를 살짝 내밀었다.
 <move dir="r" m="1.5"/>회랑 위의 복면 궁수가 다시 활시위를 당기고 있었다.
-<see id="kn" icon="person" label="??" dist="far" pos="cr" face="ar"/>그때 갑옷 차림의 누군가가 회랑 계단을 뛰어올랐다.
+<see id="kn" icon="knight" label="??" dist="far" pos="cr" face="ar"/>그때 갑옷 차림의 누군가가 회랑 계단을 뛰어올랐다.
 <see id="kn" label="신전 기사"/>"신전 기사단이다! 활을 내려놔라!"
 <fx type="clash" at="kn"/>쨍— 쇠붙이가 부딪히는 소리가 회랑을 울렸다.
 <fx type="slash" at="ar"/>기사의 검이 궁수를 향해 내리그어졌다.
@@ -1006,7 +1037,7 @@ const MOCK = {
 "쳇, 각성자였나."
 <gone id="ar"/>사내가 연막을 터뜨리고 사라졌다.
 <look at="pri"/>숨을 몰아쉬며 고개를 돌리자, 신관이 피 묻은 화살촉을 주워 들고 있었다.
-<see id="pri" dist="near" pos="c" face="me"/>그가 내 앞으로 다가와 무릎을 꿇고 눈을 맞췄다.
+<see id="pri" dist="near" pos="c" face="me"/><face id="pri"/>그가 내 앞으로 다가와 무릎을 꿇고 눈을 맞췄다.
 "그림자 길드의 문양입니다. 이방인, 염치없지만… 배후를 쫓아 주실 수 있겠습니까?"
 <choices>화살촉을 받아 들고 고개를 끄덕인다</choices></timeline>`,
     // 일부러 태그를 깨뜨린 응답 (Fallback 테스트)

@@ -395,11 +395,22 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 #scene .sil span { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); }
 
 /* 인물·생물: 체스 말처럼 둥근 입체 음영 (빛은 왼쪽 위) */
-#scene .sil:not(.obj) svg { fill: url(#g-ally); filter: drop-shadow(0 0 4px rgba(120, 220, 255, .45)); }
-#scene .sil.hostile:not(.obj) svg { fill: url(#g-foe); filter: drop-shadow(0 0 5px rgba(255, 80, 110, .55)); }
+#scene .sil:not(.obj) svg { fill: #04070c; color: #8ff3ff; filter: drop-shadow(0 0 1.2px #6fe6ff) drop-shadow(0 0 5px rgba(95, 230, 255, .35)); }
+#scene .sil.hostile:not(.obj) svg { fill: #0a0306; color: #ff6a80; filter: drop-shadow(0 0 1.2px #ff5a78) drop-shadow(0 0 6px rgba(255, 80, 110, .45)); }
 
 /* 사물 입체(투시도) 레이어 */
 #scene .o3d { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
 #scene .o3d polygon { stroke: rgba(200, 235, 255, .28); stroke-width: .6; stroke-linejoin: round; }
 #scene .o3d text { fill: #9fb6c8; font-size: 9px; text-anchor: middle; opacity: .8; }
 #scene.tween .sil, #scene.tween .sil svg { transition: none !important; }
+
+/* 미연시식 클로즈업 (일러스트 자리) */
+#portrait { position: absolute; left: 0; right: 0; top: 0; height: 60%; z-index: 0; overflow: hidden; pointer-events: none; animation: ptIn .45s ease-out; }
+@keyframes ptIn { from { opacity: 0; transform: translateY(12px) scale(.97); } }
+#portrait .pt-fig { position: absolute; left: 0; right: 0; bottom: 0; height: 100%; display: flex; align-items: flex-end; justify-content: center; }
+#portrait .pt-fig svg, #portrait .pt-fig img { height: 100%; width: auto; max-width: 92vw; }
+#portrait .pt-fig svg { aspect-ratio: 1; fill: #04070c; color: #9ff6ff; filter: drop-shadow(0 0 2px #6fe6ff) drop-shadow(0 0 16px rgba(95, 230, 255, .35)); }
+#portrait.hostile .pt-fig svg { fill: #0a0306; color: #ff7a8e; filter: drop-shadow(0 0 2px #ff5a78) drop-shadow(0 0 16px rgba(255, 80, 110, .4)); }
+#portrait .pt-fig img { object-fit: contain; -webkit-mask-image: linear-gradient(#000 75%, transparent); mask-image: linear-gradient(#000 75%, transparent); }
+#portrait .pt-name { position: absolute; left: 14px; bottom: 6px; padding: 2px 12px; border-radius: 999px; font-size: .78rem; color: #dff6ff; background: rgba(8, 40, 90, .75); border: 1px solid var(--line-dim); }
+#scene.focus { filter: blur(2px) brightness(.45); transition: filter .4s; }
