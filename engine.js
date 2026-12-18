@@ -24,7 +24,7 @@ const MAX = { HP: 100, MP: 60, WILL: 100, AFF: 100, FLU: 100, TIME: 60 };
 const LABEL = { HP: 'HP', MP: 'MP', WILL: '의지', AFF: '호감', FLU: '유창', TIME: '남은분', STR: '근력', AGI: '민첩', SEN: '감각' };
 const BUFF = { BLD: '출혈', PSN: '중독', STN: '기절', FRC: '골절', FEAR: '공포', CNF: '혼란', BRN: '화상' };
 const CAT = { SWD: ['sword', '무기'], ARM: ['shield', '방어구'], POT: ['potion', '소모품'], KEY: ['key', '열쇠'], TOL: ['gear', '도구'], ETC: ['gem', '기타'] };
-const DB_LABEL = { L: '장소', N: '인물', P: '사건', F: '세력' };
+const DB_LABEL = DICT.LABEL;
 
 /* ---------- 상태 ---------- */
 const G = window.G = {
@@ -272,7 +272,7 @@ const PF = { p: null, tok: 0 };
 function makeCtx(o) {
   return {
     genre: G.genre, lang: G.lang, turn: G.turn + 1, laws: G.laws.slice(), stats: { ...G.st }, buffs: { ...G.buffs },
-    hudPeek: G.hudPeek, recent: G.log.slice(-12), ...o
+    hudPeek: G.hudPeek, recent: G.log.slice(G.db.some(r => r[0] === 'SS') ? -6 : -12), ...o
   };
 }
 function maybePrefetch() {
@@ -357,8 +357,9 @@ function applyCode(code) {
     G.vitals = p[2];
   } else if (k === 'DICT') {
     G.dict[p[1]] = p.slice(2).join(':'); LS.set('dict', G.dict); toast(`사전 등록: ${p[1]}`);
-  } else if (DB_LABEL[k] && p[1]) {
-    const i = G.db.findIndex(r => r[0] === k && r[1] === p[1]);
+  } else if (DB_LABEL[k] && (p[1] || k === 'SS')) {
+    p[0] = k;
+    const id = DICT.key(p), i = G.db.findIndex(r => r[0] === k && DICT.key(r) === id);
     if (k === 'L' && opt('locTitle') && G.curLoc !== p[1]) showLoc(p);
     if (k === 'L') G.curLoc = p[1];
     if (i >= 0) G.db[i] = p; else G.db.push(p);
@@ -592,7 +593,7 @@ const PANELS = {
     <form class="law-form" id="lawForm"><input class="panel-input" id="lawIn" placeholder="예: 이 세계에서 인사는 서로의 이마를 맞대는 것이다" autocomplete="off"><button class="hbtn">추가</button></form>`],
   note: ['작가 노트 (압축 DB)', () => `
     <p class="muted">활성 DB — 칸을 눌러 바로 수정. 코드: ${Object.entries(DB_LABEL).map(([k, v]) => k + '=' + v).join(' · ')}</p>
-    ${G.db.length ? `<table class="tbl">${G.db.map((r, ri) => `<tr><td>${r[0]}</td>${r.slice(1).map((v, ci) => `<td><input data-r="${ri}" data-c="${ci + 1}" value="${esc(v)}"></td>`).join('')}</tr>`).join('')}</table>
+    ${G.db.length ? `<table class="tbl">${G.db.map((r, ri) => [r, ri]).sort((x, y) => DICT.ORDER.indexOf(x[0][0]) - DICT.ORDER.indexOf(y[0][0])).map(([r, ri]) => `<tr><td title="${DB_LABEL[r[0]] || ''}">${r[0]}</td>${r.slice(1).map((v, ci) => `<td><input data-r="${ri}" data-c="${ci + 1}" value="${esc(v)}"></td>`).join('')}</tr>`).join('')}</table>
       <h4>원본 코드</h4><div class="code">${G.db.map(r => esc(r.join(':'))).join('<br>')}</div>` : '<p class="muted">아직 기록 없음</p>'}
     ${G.db.length && window.DICT ? `<h4>자동 해독 (AI에 주입되는 형태)</h4><ul class="list">${G.db.map(r => `<li>${esc(DICT.decode(r))}</li>`).join('')}</ul>` : ''}
     ${G.chronicle ? `<h4>장기 연대기</h4><p class="muted">${esc(G.chronicle)}</p>` : ''}

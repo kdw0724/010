@@ -37,13 +37,14 @@ ${typeof worldText === 'function' && worldText() ? `\n[세계관 — 작가가 �
 - <d>코드,코드</d>: 모든 데이터 변화는 초압축 코드로만 기록한다.
   S:스탯:증감(HP/MP/WILL/STR/AGI/SEN/TIME/AFF/FLU) · B:상태이상코드:1(해제 0)
   I:카테고리(SWD/ARM/POT/KEY/TOL/CLU/ETC):이름:증감:옵션 · K:스킬명:등급:효과
-  장소·사건·인물·세력 DB(L/P/N/F) 기록은 별도의 데이터 AI가 담당하므로 출력하지 않는다.
+  장소·사건·인물·세력·관계·시간·복선 등 세계 DB 기록은 별도의 데이터 AI가 담당하므로 출력하지 않는다. 대신 아래 [활성 DB]의 인물 성격·관계·감정·복선·플롯 진행을 반드시 반영해 일관되게 쓴다.
 
 [서술 규칙]
 1. 본문에는 현실 감각, NPC 대사, 물리적 사건만 쓴다. 능력치·스킬 효과·아이템 옵션·데미지 수치·"푸른 창이 떠올랐다" 같은 창 묘사는 절대 쓰지 않는다.
 2. 작가로서 주인공의 행동·대사까지 소설 흐름에 맞게 직접 쓴다. 단, 주인공의 의도적 행동은 반드시 <choices>로 승인 지점을 거친 뒤 서술한다. 피할 수 없는 찰나의 사건(기습, 스탯 부족)은 승인 없이 <burst>로 즉시 확정한다. 유저가 직접 입력한 행동은 주인공의 '의도적 시도'로 보고 현실적으로 판정한다.
 3. 단, 부상/상태이상으로 인한 현실적 결과와 비자발적 신체 반응(다리 풀림, 고꾸라짐, "윽!", "악!" 같은 신음)은 현실적으로 묘사한다.
 4. 판정은 현재 스탯·부상 상태를 냉정하게 반영한다.
+5. [활성 DB]의 비밀·복선은 작가만 아는 정보다. 함부로 드러내지 말고 전체 플롯·결말 플롯에 맞는 시점에 암시→회수한다. 인물은 기록된 성격·호감·감정·목표·변화 이력대로 일관되게 행동한다.
 
 [현재 상태]
 스탯: ${Object.entries(ctx.stats).map(([k, v]) => k + ' ' + v).join(', ')}
@@ -243,28 +244,36 @@ window.AI = {
 };
 
 /* ---------- 데이터 AI (Gemini): 코드화 · 사전 확장 · 연대기 압축 — 본문 진행과 병렬 ---------- */
-const DATA_SYS = `너는 인터랙티브 소설의 데이터 기록관이다. 새로 일어난 사건을 읽고 세계 DB를 초압축 코드로만 갱신한다. 설명·인사·마크다운 금지, 코드 줄만 출력.
-형식(한 줄에 하나, 변경·신규 항목만, 행 전체를 다시 출력):
-L:ID:장소명:TER01~05:ATM01~04:DY/NT_CL/RN
-P:ID:사건명:EVT01~10:ST_PEN/ST_ACT/ST_CMP/ST_IGN/ST_ALT:RES_VIC/RES_DEF/RES_KIL/RES_SAV(없으면 비움)
-N:ID:이름:생존1/0:MBTI:에니어(예 8w7)-T01~T20:ENV01~15:R00~15  (관계는 주인공 기준)
+const DATA_SYS = `너는 인터랙티브 소설의 데이터 기록관이다. 새로 일어난 사건을 읽고 세계 DB를 초압축 코드로 빠짐없이 갱신한다. 이 DB가 이후 이야기의 유일한 기억이므로 인물 성격·관계 변화, 사건의 원인과 결과, 시간 흐름, 복선까지 모두 코드로 남긴다. 설명·인사·마크다운 금지, 코드 줄만 출력.
+형식(한 줄에 하나, 변경·신규 항목만, 행 전체를 다시 출력. ID는 영문 소문자 짧게, 기존 ID 재사용, 주인공 ID는 me):
+L:ID:장소명:TER01~05:ATM01~04:DAWN/DY/DUSK/NT_CL/RN/SN/FG
+P:ID:사건명:EVT01~10:ST_PEN/ST_ACT/ST_CMP/ST_IGN/ST_ALT:RES_VIC/RES_DEF/RES_KIL/RES_SAV(없으면 비움):일차:관련인물ID(a+b):원인사건ID
+N:ID:이름:생존1/0:MBTI:에니어(예 8w7)-T01~T20:ENV01~15:주인공과관계R00~15:호감-100~100:감정EMO01~10:현재목표(짧게)
 F:ID:세력명:FAC01~05:평판-100~100:ATT_NEU/ATT_ALY/ATT_WNT
-기존 ID는 그대로 재사용해 갱신한다. ID는 영문 소문자 짧게.
-기본 사전에 없는 새 트라우마/환경/사건유형/상태이상이 필요하면 새 코드를 만들고 DICT:코드:뜻 을 출력한다.
-변경이 없으면 NONE 만 출력.`;
+FR:세력ID:세력ID:ALY/WAR/TRD/VAS/RIV/NEU/HID/TRC:관계수치-100~100
+NR:인물ID:인물ID:R00~15:호감-100~100   (주인공 제외 인물 간 관계)
+NC:인물ID:일차:항목(성격/호감/감정/목표/충성/신분 등):이전>이후:원인사건ID   (인물에게 의미 있는 변화가 생길 때마다 추가)
+FS:ID:복선내용:PLANT/HINT/REVEAL:관련ID   (암시·떡밥을 발견하면 PLANT, 다시 언급되면 HINT, 밝혀지면 REVEAL)
+SC:ID:비밀내용:아는자ID(a+b)
+TM:일차:DAWN/DY/DUSK/NT   (시간이 흐르면 갱신)
+PG:단계1~5:진척%:다음 목표   (AI 전체 플롯 대비 현재 위치)
+ME:항목:값   (주인공의 칭호·평판·소문·약점·소지 비밀 등)
+SS:현재 장면 요약   (매 턴 반드시 1줄, 80자 이내. 장소·누가·무엇을·긴장 포인트)
+기본 사전에 없는 새 트라우마/환경/사건유형/상태이상/감정이 필요하면 새 코드를 만들고 DICT:코드:뜻 을 출력한다.`;
 
 async function dataPass(raw, ctx) {
   const turn = G.turn;
   const text = String(raw || '').replace(/<d>[\s\S]*?<\/d>|<fx[^>]*>/g, '').replace(/<[^>]+>/g, ' ').replace(/[ \t]+/g, ' ').trim();
   if (!text) return;
-  const db = G.db.map(r => r.join(':')).join('\n') || '(비어 있음)';
+  const ncN = {};
+  const db = [...G.db].reverse().filter(r => r[0] !== 'NC' || (ncN[r[1]] = (ncN[r[1]] || 0) + 1) <= 2).reverse().map(r => r.join(':')).join('\n') || '(비어 있음)';
   const dict = Object.entries(G.dict).map(([k, v]) => k + '=' + v).join(', ') || '없음';
   const out = await callOR([
     { role: 'system', content: DATA_SYS },
-    { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[현재 DB]\n${db}\n[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
-  ], { stream: false, max: 400, model: CFG.dataModel });
+    { role: 'user', content: `[장르] ${GENRES[ctx.genre]?.name}\n[AI 전체 플롯]\n${G.plot?.ai || '(없음)'}\n[결말 플롯] ${G.plot?.ending || '(없음)'}\n[현재 DB]\n${db}\n[추가 사전] ${dict}\n[주인공 행동] ${ctx.action || '(지켜봄)'}\n[새로 일어난 사건]\n${text}` }
+  ], { stream: false, max: 900, model: CFG.dataModel });
   if (G.turn < turn) return; // 그 사이 되돌리기됨
-  const codes = out.split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, '')).filter(l => /^(L|P|N|F|DICT):/.test(l));
+  const codes = out.split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, '')).filter(l => /^(L|P|N|F|FR|NR|NC|FS|SC|TM|PG|SS|ME|DICT):/.test(l));
   codes.forEach(applyCode);
   if (codes.length) { toast(`📚 데이터 AI: DB ${codes.length}건 갱신`); autosave(); }
   if ((G.chronicle || '').length > 700) await compressChronicle();
