@@ -660,7 +660,7 @@ function renderScene() {
   (G.scene || []).forEach(o => {
     if (o.x == null) { const ang = (ANG[o.pos] ?? 0) * Math.PI / 180, d = DEP[o.dist] ?? 6; o.x = d * Math.sin(ang); o.z = d * Math.cos(ang); } // 옛 세이브
     const L = o; o = o._x != null ? { ...L, x: L._x, z: L._z, h: L._h ?? L.h } : L; // 움직이는 중이면 중간 위치로 그림
-    if (o.obj && SHAPES[o.icon]) { render3D(el, o, W, H, F, FX, horizon, eye); keep.add(o.id); return; }
+    if (o.obj) { renderBox(el, o, W, F, FX, horizon, eye); keep.add(o.id); return; }
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
     if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
@@ -731,6 +731,16 @@ function clipNear(poly, near) {
     if (ia !== ib) { const t = (near - a[2]) / (b[2] - a[2]); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, near]); }
   }
   return out;
+}
+// 사물은 아주 단순하게: 이름이 적힌 상자 하나 (실제 크기·거리에 맞춘 크기와 위치만)
+function renderBox(el, o, W, F, FX, horizon, eye) {
+  let d = el.querySelector(`.o3d[data-id="${CSS.escape(o.id)}"]`);
+  if (o.z < .8) { if (d) d.style.opacity = 0; return; }
+  const [hm, wm] = SIZE[o.icon] || (G.silSize || {})[o.icon] || [1, 1], zc = Math.max(o.z, 1.3);
+  const sx = W / 2 + o.x * FX / o.z, base = horizon + eye * F / zc, hp = Math.max(14, hm * F / zc), wp = Math.max(24, wm * FX / zc * .9);
+  if (!d) { d = document.createElement('div'); d.className = 'o3d obox'; d.dataset.id = o.id; el.append(d); }
+  Object.assign(d.style, { left: sx - wp / 2 + 'px', top: base - hp + 'px', width: wp + 'px', height: hp + 'px', zIndex: 100 - Math.round(o.z * 3), opacity: Math.max(.4, 1.1 - o.z / 25), fontSize: Math.max(9, Math.min(14, 30 / zc)) + 'px' });
+  d.textContent = o.label && o.label !== '??' ? o.label : '?';
 }
 function render3D(el, o, W, H, F, FX, horizon, eye) {
   const yaw = (o.h ?? 180) * Math.PI / 180, cs = Math.cos(yaw), sn = Math.sin(yaw);
@@ -942,7 +952,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.4';
+const APP_VER = '5.5';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {

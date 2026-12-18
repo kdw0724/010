@@ -425,3 +425,7 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 
 #scene .place { position: absolute; left: 10px; top: 8px; z-index: 200; font-size: .72rem; color: #9fb6c8; letter-spacing: .02em; max-width: 70%; }
 #scene .place:empty { display: none; }
+
+/* 사물 = 이름 적힌 단순 상자 */
+#scene .obox { position: absolute; display: flex; align-items: center; justify-content: center; text-align: center; overflow: hidden; border: 1px solid rgba(150, 185, 210, .45); background: rgba(40, 60, 80, .35); color: #b8cad8; border-radius: 3px; line-height: 1.1; padding: 1px; word-break: keep-all; transition: left .9s, top .9s, width .9s, height .9s, opacity .6s; }
+#scene.tween .obox { transition: none; }
