@@ -431,3 +431,9 @@ body.author-on .ibox { border-color: var(--gold); box-shadow: 0 0 10px rgba(255,
 #scene.tween .obox { transition: none; }
 
 /* 시야 속 대상 누르기 */
+#scene .sil, #scene .obox, #scene svg.o3d polygon { pointer-events: auto; cursor: pointer; }
+#objMenu { position: fixed; z-index: 80; width: 160px; display: grid; gap: 4px; padding: 8px; border-radius: 12px; background: rgba(6, 20, 40, .95); border: 1px solid var(--line-dim); }
+#objMenu b { font-size: .8rem; color: #cfe6f5; text-align: center; }
+#objMenu .hbtn { font-size: .82rem; padding: .45em .6em; }
+#movePad { position: absolute; right: 8px; top: 6px; z-index: 300; display: grid; grid-template-columns: repeat(4, 30px); gap: 4px; pointer-events: auto; }
+#movePad .hbtn { padding: 0; height: 28px; font-size: .9rem; opacity: .75; }

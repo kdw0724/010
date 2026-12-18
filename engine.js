@@ -340,9 +340,10 @@ async function passTurn() {
 /* ---------- 선행 로딩 (Pre-fetch): 남은 줄이 2줄 이하이고 선택지가 없으면 다음 타임라인을 미리 받아둔다 ---------- */
 const PF = { p: null, tok: 0 };
 function makeCtx(o) {
+  const mv = G.moves?.length ? `(직전에 주인공이 직접 움직임: ${G.moves.join(' → ')}) ` : ''; if (G.moves) G.moves.length = 0;
   return {
     genre: G.genre, lang: G.lang, turn: G.turn + 1, laws: G.laws.slice(), stats: { ...G.st }, buffs: { ...G.buffs },
-    hudPeek: G.hudPeek, sight: sceneText(), recent: G.log.slice(G.db.some(r => r[0] === 'SS') ? -6 : -12), ...o
+    hudPeek: G.hudPeek, sight: mv + sceneText(), recent: G.log.slice(G.db.some(r => r[0] === 'SS') ? -6 : -12), ...o
   };
 }
 function maybePrefetch() {
@@ -560,7 +561,7 @@ const SIL = ['person', 'wolf', 'beast', 'bird', 'dragon', 'skull', 'slime', 'doo
 /* ---------- 주인공 시야: 간이 3D (주인공 기준 좌표) ----------
    모든 대상은 주인공 기준 x(오른쪽+ m)·z(앞쪽 m)로 저장. 원근 투영으로 위치·크기를 그리고,
    주인공이 움직이거나 돌면(<move>/<turn>) 좌표가 바뀌어 시점이 따라 변함 */
-const ANG = { l: -36, cl: -17, c: 0, cr: 17, r: 36 };
+const ANG = { l: -36, cl: -17, c: 0, cr: 17, r: 36, sl: -90, sr: 90, b: 180 };
 const DEP = { near: 2.6, mid: 6, far: 14 };
 // 실제 크기 [높이 m, 너비 m]
 const SIZE = { person: [1.7, .55], wolf: [.9, 1.2], beast: [1.6, 1.6], bird: [.4, .6], dragon: [6, 8], skull: [.3, .3], slime: [.6, .8], door: [2.2, 1.1], chest: [.6, .9], fire: [.8, .8], item: [.35, .35], unknown: [1.6, .8],
@@ -568,7 +569,7 @@ const SIZE = { person: [1.7, .55], wolf: [.9, 1.2], beast: [1.6, 1.6], bird: [.4
   pillar: [4.5, .9], altar: [1.1, 2], gate: [5, 4], wall: [3, 6], window: [1.5, 1.2], stairs: [2.5, 3], table: [.8, 1.6], tree: [6, 3], rock: [1.2, 1.8], statue: [2.6, 1], torch: [1.8, .35], crate: [.8, .8], bed: [.7, 2], building: [10, 8], car: [1.5, 4] };
 const polar = o => ({ d: Math.hypot(o.x, o.z), a: Math.atan2(o.x, o.z) * 180 / Math.PI });
 const distCat = d => d < 4 ? 'near' : d < 10 ? 'mid' : 'far';
-const posCat = a => Math.abs(a) > 100 ? 'b' : a < -27 ? 'l' : a < -8 ? 'cl' : a <= 8 ? 'c' : a <= 27 ? 'cr' : 'r';
+const posCat = a => Math.abs(a) > 120 ? 'b' : a < -60 ? 'sl' : a > 60 ? 'sr' : a < -27 ? 'l' : a < -8 ? 'cl' : a <= 8 ? 'c' : a <= 27 ? 'cr' : 'r';
 function seeObj(a) {
   if (!a.id) return;
   const icon = String(a.icon || '').toLowerCase().replace(/[^a-z0-9_-]/g, '');
@@ -654,7 +655,7 @@ function rotateBy(deg) {
   G.scene.forEach(o => { const x = o.x * Math.cos(r) - o.z * Math.sin(r), z = o.x * Math.sin(r) + o.z * Math.cos(r); o.x = x; o.z = z; if (o.h != null) o.h -= deg; });
 }
 // 이야기 AI에게 보내는 현재 시야 (주인공 기준)
-const POSN = { l: '왼쪽', cl: '왼앞', c: '정면', cr: '오른앞', r: '오른쪽', b: '등 뒤' };
+const POSN = { l: '왼쪽', cl: '왼앞', c: '정면', cr: '오른앞', r: '오른쪽', sl: '왼편(시야 밖)', sr: '오른편(시야 밖)', b: '등 뒤(시야 밖)' };
 const sceneText = () => (G.scene || []).map(o => { const p = polar(o), oc = !o.obj && occluder(o); return `${o.label}(${o.id}) ${POSN[posCat(p.a)]} ${p.d.toFixed(0)}m${oc ? ` (${oc.label}에 가려 안 보임)` : ''}`; }).join(', ') || '(없음)';
 function renderScene() {
   const el = $('scene'); if (!el) return;
@@ -671,13 +672,13 @@ function renderScene() {
     if (o.obj) { if (SHAPES[o.icon] && o.icon !== 'building') { el.querySelector(`.obox[data-id="${CSS.escape(o.id)}"]`)?.remove(); render3D(el, o, W, H, F, FX, horizon, eye); } else renderBox(el, o, W, F, FX, horizon, eye); keep.add(o.id); return; }
     let d = el.querySelector(`[data-id="${CSS.escape(o.id)}"]`);
     const z = Math.max(o.z, .01), sx = W / 2 + o.x * FX / z;
-    if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) d.style.opacity = 0; return; } // 등 뒤·시야 밖
+    if (o.z < .8 || sx < -W * .2 || sx > W * 1.2) { if (d) { d.style.opacity = 0; d.style.pointerEvents = "none"; } return; } // 등 뒤·시야 밖
     const [hm, wm] = SIZE[o.icon] || (G.silSize || {})[o.icon] || SIZE.unknown, zc = Math.max(z, 1.3);
     const hp = Math.max(8, hm * F / zc), wp = STRETCH.has(o.icon) ? Math.max(6, wm * FX / zc * .9) : hp, base = horizon + eye * F / zc;
     if (!d) { d = document.createElement('div'); d.dataset.id = o.id; el.append(d); }
     const p = polar(o), known = o.label && o.label !== '??';
     d.className = `sil ${distCat(p.d)}${o.hostile ? ' hostile' : ''}${o.obj ? ' obj' : ''}`;
-    Object.assign(d.style, { left: sx + 'px', top: base + 'px', zIndex: 100 - Math.round(z * 3), opacity: Math.max(.35, Math.min(1, 1.15 - z / 25)) });
+    Object.assign(d.style, { left: sx + 'px', top: base + 'px', zIndex: 100 - Math.round(z * 3), pointerEvents: '', opacity: Math.max(.35, Math.min(1, 1.15 - z / 25)) });
     // 앞·뒤·옆 구분: 대상이 바라보는 방향과 주인공이 보는 방향의 차이
     let rel = ((o.h ?? p.a + 180) - p.a) % 360; if (rel > 180) rel -= 360; if (rel < -180) rel += 360;
     const side = Math.abs(rel) > 45 && Math.abs(rel) < 135, flip = side && rel < 0;
@@ -743,11 +744,11 @@ function clipNear(poly, near) {
 // 사물은 아주 단순하게: 이름이 적힌 상자 하나 (실제 크기·거리에 맞춘 크기와 위치만)
 function renderBox(el, o, W, F, FX, horizon, eye) {
   let d = el.querySelector(`.obox[data-id="${CSS.escape(o.id)}"]`);
-  if (o.z < .8) { if (d) d.style.opacity = 0; return; }
+  if (o.z < .8) { if (d) { d.style.opacity = 0; d.style.pointerEvents = "none"; } return; }
   const [hm, wm] = SIZE[o.icon] || (G.silSize || {})[o.icon] || [1, 1], zc = Math.max(o.z, 1.3);
   const sx = W / 2 + o.x * FX / o.z, base = horizon + eye * F / zc, hp = Math.max(14, hm * F / zc), wp = Math.max(24, wm * FX / zc * .9);
   if (!d) { d = document.createElement('div'); d.className = 'o3d obox'; d.dataset.id = o.id; el.append(d); }
-  Object.assign(d.style, { left: sx - wp / 2 + 'px', top: base - hp + 'px', width: wp + 'px', height: hp + 'px', zIndex: 100 - Math.round(o.z * 3), opacity: Math.max(.4, 1.1 - o.z / 25), fontSize: Math.max(9, Math.min(14, 30 / zc)) + 'px' });
+  Object.assign(d.style, { left: sx - wp / 2 + 'px', top: base - hp + 'px', width: wp + 'px', height: hp + 'px', zIndex: 100 - Math.round(o.z * 3), pointerEvents: '', opacity: Math.max(.4, 1.1 - o.z / 25), fontSize: Math.max(9, Math.min(14, 30 / zc)) + 'px' });
   d.textContent = o.label && o.label !== '??' ? o.label : '?';
 }
 function render3D(el, o, W, H, F, FX, horizon, eye) {
@@ -960,7 +961,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '5.9';
+const APP_VER = '6.0';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1079,7 +1080,7 @@ const MOCK = {
     `<timeline>눈을 뜨자 곰팡이 냄새가 코를 찔렀다.
 사방이 콘크리트 벽인 좁은 방이었다.
 천장의 백열등이 지직거리며 깜빡였다.
-<see id="door" kind="obj" icon="door" label="철문" dist="mid" pos="c"/><see id="desk" kind="obj" icon="table" label="낡은 책상" dist="near" pos="cl"/><see id="bed" kind="obj" icon="bed" label="철제 침대" dist="mid" pos="l"/><see id="shelf" kind="obj" icon="shelf" label="빈 선반" dist="mid" pos="r"/><see id="spk" kind="obj" icon="speaker" label="스피커" dist="mid" pos="cr"/>정면에 철문, 왼쪽에 철제 침대, 오른쪽 벽엔 빈 선반과 스피커, 그리고 바로 앞에 서랍 달린 낡은 책상.
+<see id="door" kind="obj" icon="door" label="철문" dist="mid" pos="c"/><see id="desk" kind="obj" icon="table" label="낡은 책상" dist="near" pos="cl"/><see id="bed" kind="obj" icon="bed" label="철제 침대" dist="mid" pos="l"/><see id="shelf" kind="obj" icon="shelf" label="빈 선반" dist="mid" pos="r"/><see id="spk" kind="obj" icon="speaker" label="스피커" dist="mid" pos="cr"/><see id="mirror" kind="obj" icon="window" label="깨진 거울" dist="mid" pos="b"/>정면에 철문, 왼쪽에 철제 침대, 오른쪽 벽엔 빈 선반과 스피커, 그리고 바로 앞에 서랍 달린 낡은 책상.
 철문 손잡이를 당겼지만 꿈쩍도 하지 않았다.
 벽면 스피커에서 변조된 목소리가 흘러나왔다.
 <t tone="shout">"60분. 그 안에 나가지 못하면 이 방은 물로 가득 찬다."</t>
@@ -1158,8 +1159,49 @@ document.querySelectorAll('.genre').forEach(b => b.addEventListener('click', () 
 }));
 $('btnStart').onclick = () => { SFX.ding(); startGame(selGenre); };
 
+/* 시야 속 사물·인물을 누르면 행동 메뉴 (살펴본다·다가간다·말을 건다) — 소설을 보기만 하지 않고 직접 조사 */
+function hitScene(x, y) {
+  for (const e of document.elementsFromPoint(x, y)) {
+    const t = e.closest?.('#scene [data-id]'); if (t) return t.dataset.id;
+  }
+  return null;
+}
+// 받침에 따라 을/를 (책상을, 문을, 의자를)
+const eul = w => { const c = String(w).charCodeAt(String(w).length - 1); return w + (c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 ? '을' : '를'); };
+function objMenu(id, x, y) {
+  const o = (G.scene || []).find(q => q.id === id); if (!o) return;
+  const name = o.label && o.label !== '??' ? o.label : (o.obj ? '그것' : '저 사람');
+  const acts = o.obj ? [['🔍 살펴본다', `${eul(name)} 자세히 살펴본다`], ['✋ 만져본다', `${eul(name)} 손으로 만져 본다`], ['🚶 다가간다', '#go']]
+    : [['💬 말을 건다', `${name}에게 말을 건다`], ['👀 살펴본다', `${eul(name)} 유심히 살펴본다`], ['🚶 다가간다', '#go']];
+  let m = $('objMenu'); if (!m) { m = document.createElement('div'); m.id = 'objMenu'; document.body.append(m); }
+  m.innerHTML = `<b>${esc(name)}</b>` + acts.map(([t, a]) => `<button class="hbtn" data-a="${esc(a)}">${t}</button>`).join('');
+  m.style.left = Math.min(innerWidth - 170, Math.max(8, x - 80)) + 'px'; m.style.top = Math.min(innerHeight - 190, y + 8) + 'px'; m.hidden = false;
+  m.onclick = e => { const b = e.target.closest('[data-a]'); if (!b) return; e.stopPropagation(); m.hidden = true; SFX.click(); if (b.dataset.a === '#go') walkTo(id); else send(b.dataset.a); };
+}
+document.addEventListener('click', e => { const m = $('objMenu'); if (m && !m.hidden && !m.contains(e.target)) m.hidden = true; }, true);
+/* 이동 버튼: AI를 부르지 않는 주인공 이동·회전(행동이 아님). 이동 내역은 다음 요청 때 AI에게 알려 줌 */
+G.moves = [];
+function myMove(kind, id) {
+  if (G.loading || G.busy || $('game').hidden) return;
+  dropPrefetch(); faceOff();
+  const t = id && (G.scene || []).find(o => o.id === id);
+  if (t) { moveMe({ to: id }); G.moves.push(`${t.label} 앞으로 감`); }
+  else if (kind === 'f') { moveMe({ dir: 'f', m: 2 }); G.moves.push('앞으로 두어 걸음'); }
+  else { turnMe(kind); G.moves.push({ l: '왼쪽으로 돎', r: '오른쪽으로 돎', back: '뒤돌아봄' }[kind]); }
+  if (G.moves.length > 8) G.moves.shift();
+  SFX.click(); updateTap();
+}
+const walkTo = id => myMove(null, id);
+(() => {
+  const pad = document.createElement('div'); pad.id = 'movePad';
+  pad.innerHTML = [['l', '↶'], ['f', '▲'], ['back', '⟲'], ['r', '↷']].map(([k, t]) => `<button class="hbtn" data-mv="${k}" aria-label="${{ l: '왼쪽으로 돌기', f: '앞으로', back: '뒤돌기', r: '오른쪽으로 돌기' }[k]}">${t}</button>`).join('');
+  pad.onclick = e => { const b = e.target.closest('[data-mv]'); if (b) { e.stopPropagation(); myMove(b.dataset.mv); } };
+  $('stage').append(pad);
+})();
 $('story').addEventListener('click', e => {
   if (G.busy || G.loading || G.popup) return;
+  const hid = hitScene(e.clientX, e.clientY);
+  if (hid) { SFX.click(); objMenu(hid, e.clientX, e.clientY); return; }
   if (G.waiting) { $('act').focus(); return; } // 유저가 직접 판단할 차례: 글을 대신 진행하지 않음
   const gate = $('choices').querySelector('.gate');
   if (gate) { gate.classList.remove('nudge'); void gate.offsetWidth; gate.classList.add('nudge'); return; }
