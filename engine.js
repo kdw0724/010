@@ -183,7 +183,7 @@ const splitBar = s => String(s).split('|').map(x => x.trim()).filter(Boolean);
 function parse(raw) {
   const items = [];
   const s = String(raw || '').replace(/<\/?timeline\s*>/gi, '\n');
-  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn|look|face|wait)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
+  const re = /<(burst|popup_window|choices|d|say|fx|see|gone|view|t|move|turn|look|face|wait|note)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1\s*>)/gi;
   let last = 0, m;
   while ((m = re.exec(s))) {
     pushText(s.slice(last, m.index));
@@ -198,6 +198,7 @@ function parse(raw) {
     else if (tag === 'move') items.push({ t: 'move', a });
     else if (tag === 'turn') items.push({ t: 'turn', dir: a.dir || body });
     else if (tag === 'look') items.push({ t: 'look', id: a.at || body });
+    else if (tag === 'note') items.push({ t: 'note', title: a.title || '', body: String(body || '').trim() });
     else if (tag === 'wait') items.push({ t: 'wait', opts: String(body || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4) });
     else if (tag === 'face') items.push({ t: 'face', id: a.id || body, emo: a.emo, off: a.off === '1' });
     else if (tag === 'gone') items.push({ t: 'gone', id: a.id || body });
@@ -298,6 +299,11 @@ async function show(it) {
     const s = document.createElement('button'); s.className = 'hbtn choice stay'; s.textContent = '… 가만히';
     s.onclick = () => { SFX.click(); send('아무것도 하지 않고 가만히 상황을 지켜본다', 'stay'); };
     $('choices').append(s); updateTap();
+  }
+  else if (it.t === 'note') { // 주인공 눈에 보이는 글(문구·표지판·쪽지·각인): 내용을 그대로 보여 줌
+    const p = document.createElement('p'); p.className = 'ln win note';
+    p.innerHTML = (it.title ? `<b>${esc(it.title)}</b>` : '') + esc(it.body);
+    $('lines').append(p); G.log.push(`[${it.title || '글'}] ${it.body.replace(/\n/g, ' / ')}`); scrollEnd();
   }
   else if (it.t === 'popup') {
     // 시야를 가리는 창 대신: 경고는 몸의 감각(본문·시야 연출)으로 이미 전달되므로 생략, 나머지는 글 흐름 속 얇은 줄
@@ -973,7 +979,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '6.9';
+const APP_VER = '7.0';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -1173,9 +1179,9 @@ document.querySelectorAll('.genre').forEach(b => b.addEventListener('click', () 
 $('btnStart').onclick = () => { SFX.ding(); startGame(selGenre); };
 
 /* 시야 속 사물·인물을 누르면 행동 메뉴 (살펴본다·다가간다·말을 건다) — 소설을 보기만 하지 않고 직접 조사 */
-function hitScene(x, y) {
+function hitScene(x, y, objOnly) {
   for (const e of document.elementsFromPoint(x, y)) {
-    const t = e.closest?.('#scene [data-id]'); if (t) return t.dataset.id;
+    const t = e.closest?.('#scene [data-id]'); if (t && (!objOnly || (G.scene || []).find(o => o.id === t.dataset.id)?.obj)) return t.dataset.id;
   }
   return null;
 }
@@ -1217,7 +1223,7 @@ $('story').addEventListener('click', e => {
   if (G.busy || G.loading) return;
   if (G.popup) { nudgePop(); return; }
   if (!$('popup').hidden && !G.popStay) closePopup(); // 넘기면 시간이 흐르고 창은 닫힘 (stay 창은 유지)
-  const hid = exploreMode() && hitScene(e.clientX, e.clientY); // 눌러서 조사는 조사형 이야기에서만
+  const hid = exploreMode() && hitScene(e.clientX, e.clientY, true); // 눌러서 조사는 조사형 이야기에서만
   if (hid) { SFX.click(); objMenu(hid, e.clientX, e.clientY); return; }
   if (G.waiting) { $('act').focus(); return; } // 유저가 직접 판단할 차례: 글을 대신 진행하지 않음
   const gate = $('choices').querySelector('.gate');

@@ -76,7 +76,7 @@ const saveWorld = () => LS.set('world', G.world);
 // 조사·탐색이 핵심인 이야기인가 (방탈출·추리·수사). 아니면 둘러보기 화살표·눌러서 조사·탐색 선택지를 쓰지 않음
 function exploreMode() {
   if (typeof G.world?.explore === 'boolean') return G.world.explore;
-  return G.genre === 'mystery' || /방탈출|탈출 게임|추리|수사|탐정|밀실/.test(worldText());
+  return G.genre === 'mystery' || /방탈출|탈출 게임|밀실/.test(worldText());
 }
 // 세계 안에 상태창 같은 시스템 인터페이스가 있는가 (VR 게임·헌터 시스템 등). 없으면 메뉴는 이야기 밖의 도구일 뿐
 function sysUI() {
