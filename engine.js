@@ -880,7 +880,7 @@ function leaveGame() {
 }
 /* 새 버전 확인: 웹이 갱신되면 버튼이 뜨고, 누르면 캐시를 비우고 다시 불러옴 (APK 재설치 불필요) */
 // 지금 실행 중인 코드의 버전 (배포할 때 version.json과 함께 올림). 서버 버전과 다르면 = 옛 코드가 캐시에서 돌고 있음
-const APP_VER = '4.7';
+const APP_VER = '4.8';
 document.querySelectorAll('.vlabel').forEach(e => e.textContent = 'v' + APP_VER);
 async function checkUpdate(manual) {
   try {
@@ -968,7 +968,9 @@ const MOCK = {
 <move to="pl1" side="behind"/>손바닥이 돌바닥에 긁히며 몸을 질질 끌었다.
 두 번째 화살이 방금 있던 자리에 꽂혔다.
 <see id="ar" icon="person" label="복면 궁수" dist="mid" pos="r" hostile="1"/>"2층 회랑이다! 놈을 막아라!"
-<see id="pri" icon="person" label="신관" dist="near" pos="cl"/>신관이 품에서 작은 유리병을 꺼내 던지듯 건넸다.
+오른쪽 뒤편에서 다급한 발소리가 다가왔다.
+<see id="pri" icon="person" label="신관" dist="near" pos="r" face="me"/>몸을 잔뜩 웅크린 신관이 기둥 옆으로 미끄러져 들어왔다.
+<see id="pri" dist="near" pos="cr"/>그가 품에서 작은 유리병을 꺼내 손에 쥐여 주었다.
 "회복약입니다! 마셔요, 어서!"
 <d>I:POT:회복약(?):+1:신관이 준 병</d>
 <choices>떨리는 손으로 병마개를 뽑아 들이킨다</choices>
