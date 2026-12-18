@@ -13,7 +13,10 @@
    TM:일차:시간대                      세계 시계
    PG:단계1~5:진척%:다음목표            AI 전체 플롯 진행
    SS:현재 장면 요약                    매 턴 갱신
-   ME:항목:값                           주인공 칭호·평판·약점 등 */
+   ME:항목:값                           주인공 칭호·평판·약점 등
+   VL:인물ID:가치순위(V03>V02>V01):신념·말버릇   인물의 판단 기준(바뀌면 덮어쓰고 NC로 이력)
+   Q:인물ID:일차:대사 원문:의미           코드로 못 담는 결정적 대사(약속·고백·협박·유언)
+   MO:K1:한 줄 서술:관련ID(a+b):중요도1~3  코드로 못 담는 장면 기억 */
 const DICT = (() => {
   const BASE = {
     TER01: '평지/도시', TER02: '신전/실내', TER03: '지하/밀실', TER04: '숲/야외', TER05: '산악/험지',
@@ -33,17 +36,18 @@ const DICT = (() => {
     ALY: '동맹', WAR: '전쟁', TRD: '교역', VAS: '종속', RIV: '경쟁', NEU: '중립', HID: '비밀 협력', TRC: '휴전',
     EMO01: '평온', EMO02: '기쁨', EMO03: '분노', EMO04: '슬픔', EMO05: '공포', EMO06: '불신', EMO07: '호기심', EMO08: '애정', EMO09: '질투', EMO10: '절망',
     PLANT: '심음', HINT: '암시 중', REVEAL: '회수됨',
+    V01: '생존', V02: '가족', V03: '명예', V04: '사랑', V05: '돈', V06: '권력', V07: '자유', V08: '신앙', V09: '복수', V10: '지식', V11: '의리', V12: '정의', V13: '쾌락', V14: '안정',
     BLD: '출혈', PSN: '중독', STN: '기절', FRC: '골절', FEAR: '공포', CNF: '혼란', BRN: '화상'
   };
-  const LABEL = { L: '장소', P: '사건', N: '인물', F: '세력', FR: '세력관계', NR: '인물관계', NC: '인물변화', FS: '복선', SC: '비밀', PL: '예정서사', TM: '시간', PG: '플롯진행', SS: '현재장면', ME: '주인공' };
-  const ORDER = ['TM', 'PG', 'SS', 'ME', 'L', 'F', 'FR', 'N', 'NR', 'NC', 'P', 'PL', 'FS', 'SC'];
+  const LABEL = { L: '장소', P: '사건', N: '인물', F: '세력', FR: '세력관계', NR: '인물관계', NC: '인물변화', FS: '복선', SC: '비밀', PL: '예정서사', TM: '시간', PG: '플롯진행', SS: '현재장면', ME: '주인공', VL: '가치관', Q: '핵심대사', MO: '기억' };
+  const ORDER = ['TM', 'PG', 'SS', 'ME', 'L', 'F', 'FR', 'N', 'VL', 'NR', 'NC', 'Q', 'P', 'MO', 'PL', 'FS', 'SC'];
   const get = c => (G.dict && G.dict[c]) || BASE[c] || c;
   const dw = c => String(c || '').split('_').map(get).join(' ');
   const nm = (k, id) => G.db.find(r => r[0] === k && r[1] === id)?.[2] || (id === 'me' ? '주인공' : id);
   const ppl = s => String(s || '').split('+').filter(Boolean).map(id => nm('N', id)).join('·');
 
   // 행 식별 키: 대부분 ID, 관계는 쌍, 이력(NC)은 누적, 단일 항목은 타입만
-  const key = r => ({ FR: r[1] + '|' + r[2], NR: r[1] + '|' + r[2], NC: r.join(':'), TM: '', PG: '', SS: '', ME: r[1] }[r[0]] ?? r[1]);
+  const key = r => ({ FR: r[1] + '|' + r[2], NR: r[1] + '|' + r[2], NC: r.join(':'), TM: '', PG: '', SS: '', ME: r[1], VL: r[1], Q: r[1] + '|' + r[3] }[r[0]] ?? r[1]);
 
   function decode(r) {
     const [k, a, b, ...x] = r;
@@ -67,6 +71,9 @@ const DICT = (() => {
       case 'PG': return `플롯 진행: ${a}/5단계 ${b || 0}%${x[0] ? ' · 다음 목표: ' + x.join(':') : ''}`;
       case 'SS': return `현재 장면: ${r.slice(1).join(':')}`;
       case 'ME': return `주인공 ${a}: ${r.slice(2).join(':')}`;
+      case 'VL': return `${nm('N', a)} 판단 기준: ${String(b || '').split('>').map(get).join(' > ')}${x[0] ? ' / 신념: ' + x.join(':') : ''}`;
+      case 'Q': return `${nm('N', a)}의 말(${b}일차): "${x[0] || ''}"${x[1] ? ' — ' + x.slice(1).join(':') : ''}`;
+      case 'MO': return `기억${x[2] === '3' ? '(중대)' : ''}: ${b}${x[0] ? ' — ' + depName(x[0]) : ''}`;
     }
     return r.join(':');
   }
@@ -84,7 +91,7 @@ const DICT = (() => {
         case 'TM': case 'PG': case 'SS': case 'ME': case 'SC': return true;
         case 'L': return r === curL;
         case 'P': return ['ST_ACT', 'ST_PEN'].includes(r[4]) || seen(r);
-        case 'N': return who.has(r[1]);
+        case 'N': case 'VL': return who.has(r[1]);
         case 'F': return facs.has(r[1]);
         case 'FR': return facs.has(r[1]) || facs.has(r[2]);
         case 'NR': return who.has(r[1]) && who.has(r[2]);
@@ -95,7 +102,11 @@ const DICT = (() => {
     });
     // 인물 변화 이력은 등장 인물당 최근 2건만
     const nc = G.db.filter(r => r[0] === 'NC' && who.has(r[1])).reverse().filter(r => (ncCount[r[1]] = (ncCount[r[1]] || 0) + 1) <= 2).reverse();
-    return [...rows, ...nc].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
+    // 핵심 대사: 등장 인물당 최근 2개(총 6개) · 기억: 중대(3)이거나 등장 인물·현재 장소 관련, 최근 5개
+    const qc = {};
+    const qs = G.db.filter(r => r[0] === 'Q' && who.has(r[1])).reverse().filter(r => (qc[r[1]] = (qc[r[1]] || 0) + 1) <= 2).slice(0, 6).reverse();
+    const mo = G.db.filter(r => r[0] === 'MO' && (r[4] === '3' || String(r[3] || '').split('+').some(id => who.has(id) || id === G.curLoc))).slice(-5);
+    return [...rows, ...nc, ...qs, ...mo].sort((a, b) => ORDER.indexOf(a[0]) - ORDER.indexOf(b[0]));
   }
 
   /* ---------- 연대기 원장 H: 한 장면 = 토큰 한 줄 ----------
@@ -152,12 +163,23 @@ const DICT = (() => {
   // 다음 신규 ID (데이터 AI가 겹치지 않게 쓰도록 알려줌)
   function nextIds() {
     const max = {};
-    G.db.forEach(r => [r[1], r[2]].forEach(id => { const m = /^([NLFPISX])(\d+)$/.exec(id || ''); if (m) max[m[1]] = Math.max(max[m[1]] || 0, +m[2]); }));
-    return 'NLFPISX'.split('').map(p => p + ((max[p] || 0) + 1)).join(' ');
+    G.db.forEach(r => [r[1], r[2]].forEach(id => { const m = /^([NLFPISXK])(\d+)$/.exec(id || ''); if (m) max[m[1]] = Math.max(max[m[1]] || 0, +m[2]); }));
+    return 'NLFPISXK'.split('').map(p => p + ((max[p] || 0) + 1)).join(' ');
   }
 
+  // 토큰 예산: 넘치면 덜 중요한 종류부터, 그 안에서는 오래된 것부터 잘라냄
+  const DROP = ['NR', 'FR', 'MO', 'NC', 'P', 'Q', 'FS', 'PL', 'F', 'VL', 'N', 'L', 'SC', 'ME', 'PG', 'SS', 'TM'];
   function context() {
-    const rows = filter();
+    let rows = filter();
+    const budget = (typeof CFG !== 'undefined' && +CFG.budget) || 3000;
+    let size = rows.reduce((s, r) => s + decode(r).length + 3, 0);
+    for (const k of DROP) {
+      while (size > budget) {
+        const i = rows.findIndex(r => r[0] === k && !(r[0] === 'PL' && r[5] === 'BROKEN') && !(r[0] === 'MO' && r[4] === '3'));
+        if (i < 0) break;
+        size -= decode(rows[i]).length + 3; rows.splice(i, 1);
+      }
+    }
     const led = (G.ledger || []).slice(-8).map(h => '- ' + decodeH(h)).join('\n');
     return (rows.length ? rows.map(r => '- ' + decode(r)).join('\n') : '- (기록 없음)') + (led ? `\n[최근 연대기]\n${led}` : '');
   }
@@ -167,13 +189,16 @@ const DICT = (() => {
     const recent = G.log.slice(-30).join(' ');
     const out = [], ncKeep = {};
     G.db.forEach(r => { if (r[0] === 'PL' && ['DONE', 'ALT'].includes(r[5])) r._old = (r._old || 0) + 1; });
-    [...G.db].reverse().forEach(r => { if (r[0] === 'NC') ncKeep[r[1]] = (ncKeep[r[1]] || 0) + 1, r._n = ncKeep[r[1]]; });
+    [...G.db].reverse().forEach(r => { if (r[0] === 'NC' || r[0] === 'Q') { const c = r[0] + r[1]; ncKeep[c] = (ncKeep[c] || 0) + 1; r._n = ncKeep[c]; } });
+    const moLow = G.db.filter(r => r[0] === 'MO' && r[4] !== '3'), moCut = new Set(moLow.slice(0, Math.max(0, moLow.length - 12)));
     G.db = G.db.filter(r => {
       const done = (r[0] === 'P' && ['ST_CMP', 'ST_IGN'].includes(r[4]) && !recent.includes(r[2]))
         || (r[0] === 'N' && r[3] === '0' && ['R00', 'R01', ''].includes(r[7] || '') && !recent.includes(r[2]))
         || (r[0] === 'FS' && r[3] === 'REVEAL')
         || (r[0] === 'PL' && ['DONE', 'ALT'].includes(r[5]) && r._old)
-        || (r[0] === 'NC' && r._n > 3);
+        || (r[0] === 'NC' && r._n > 3)
+        || (r[0] === 'Q' && r._n > 4)
+        || moCut.has(r);
       delete r._n; if (done) delete r._old;
       if (done) out.push(decode(r));
       return !done;

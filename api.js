@@ -1,6 +1,6 @@
 'use strict';
 /* api.js — OpenRouter 스트리밍 · 프롬프트 조립 · 세이브 슬롯/파일 백업 · Undo 스냅샷 · 원고 추출 */
-const CFG = Object.assign({ key: '', model: 'deepseek/deepseek-v4-flash-0731', dataModel: '', slot: 'slot1', autosave: true, amb: false, vib: false, locTitle: false, approach: false }, LS.get('cfg', {}));
+const CFG = Object.assign({ key: '', model: 'deepseek/deepseek-v4-flash-0731', dataModel: '', slot: 'slot1', autosave: true, amb: false, vib: false, locTitle: false, approach: false, budget: 3000 }, LS.get('cfg', {}));
 const MODELS = ['deepseek/deepseek-v4-flash-0731', 'deepseek/deepseek-chat', 'nousresearch/hermes-3-llama-3.1-70b', 'mistralai/mistral-large-2411', 'anthropic/claude-haiku-5.5', 'google/gemini-2.5-flash'];
 if (!CFG.dataModel) CFG.dataModel = 'google/gemini-2.5-flash'; // 목록 조회 전 임시값 → 아래 loadModels가 최신 Gemini Flash로 교체
 const AUTO_DATA = !LS.get('cfg', {}).dataModel;
@@ -259,6 +259,12 @@ SC:ID:비밀내용:아는자ID(a+b)
 TM:일차:DAWN/DY/DUSK/NT   (시간이 흐르면 갱신)
 PG:단계1~5:진척%:다음 목표   (AI 전체 플롯 대비 현재 위치)
 ME:항목:값   (주인공의 칭호·평판·소문·약점·소지 비밀 등)
+VL:인물ID:가치 우선순위(V01생존 V02가족 V03명예 V04사랑 V05돈 V06권력 V07자유 V08신앙 V09복수 V10지식 V11의리 V12정의 V13쾌락 V14안정, '>'로 2~4개):신념·말버릇(15자 이내)
+  (주요 인물이 처음 등장하면 기록. 사건으로 판단 기준이 바뀌면 새 순위로 다시 출력하고 NC:인물:일차:가치:이전>이후:원인 도 남긴다)
+Q:인물ID:일차:대사 원문(':' 금지, 60자 이내):의미(약속/고백/협박/유언/맹세/거짓말 등)
+  (이후 이야기에서 다시 회수될 결정적 대사만. 평범한 대사 금지, 한 턴 0~1개)
+MO:K번호:장면 한 줄(코드로 표현 못 하는 의미 있는 순간, 40자 이내):관련ID(a+b):중요도1~3
+  (작은 호의·상처·비밀스러운 행동 등 수치로 안 담기는 것. 3은 결말까지 영향. 한 턴 0~1개)
 SS:현재 장면 요약   (매 턴 반드시 1줄, 80자 이내. 장소·누가·무엇을·긴장 포인트)
 PL:ID:예정 서사(앞으로 일어날 사건·떡밥, 짧게):성립 조건 대상ID(a+b, 이 대상이 살아있거나 유지돼야 성립):영향받는 인물ID(a+b):WAIT/BROKEN/ALT/DONE
   (AI 전체 플롯과 세계 흐름상 앞으로 일어날 일은 PL로 3~6개 유지. 실현되면 DONE. 주인공 행동으로 조건이 깨지면 BROKEN으로 바꾸고 그 여파를 아래 규칙대로 기록)
@@ -270,7 +276,7 @@ H:연대기 토큰   (매 턴 반드시 1~3줄. 일어난 일을 시간순 토�
   F2~F3w 세력관계(a동맹 w전쟁 t교역 v종속 r경쟁 n중립 h비밀협력 c휴전) F2p-10 세력평판
   $I3+1 아이템 획득/소실 ?S2 복선심음 ?S2h 암시 ?S2r 회수 Mf+5 주인공 명성 Mk3 주인공이 비밀X3를 알게 됨
   예) D3d@L2+N5E9!sN5h+30N5e8N5r5-N5  = 3일차 낮 숲길에서 리아를 만나 구출 성공, 호감+30 애정 친구, 헤어짐
-ID 규칙: 신규 대상은 반드시 접두어+번호 ID를 쓴다 — 인물 N, 장소 L, 세력 F, 사건 P, 아이템 I, 복선 S(FS의 ID), 비밀 X(SC의 ID). 연대기 토큰에서 참조하려면 같은 턴에 해당 행(N/L/F/P/FS/SC)도 함께 출력한다.
+ID 규칙: 신규 대상은 반드시 접두어+번호 ID를 쓴다 — 인물 N, 장소 L, 세력 F, 사건 P, 아이템 I, 복선 S(FS의 ID), 비밀 X(SC의 ID), 기억 K(MO의 ID). 연대기 토큰에서 참조하려면 같은 턴에 해당 행(N/L/F/P/FS/SC)도 함께 출력한다.
 기본 사전에 없는 새 트라우마/환경/사건유형/상태이상/감정이 필요하면 새 코드를 만들고 DICT:코드:뜻 을 출력한다.`;
 
 async function dataPass(raw, ctx) {
@@ -293,7 +299,7 @@ async function dataPass(raw, ctx) {
 
 function applyDataOut(out) {
   const lines = String(out || '').split('\n').map(l => l.replace(/^[-*\s`]+|[`\s]+$/g, ''));
-  const codes = lines.filter(l => /^(L|P|N|F|FR|NR|NC|FS|SC|PL|TM|PG|SS|ME|DICT):/.test(l));
+  const codes = lines.filter(l => /^(L|P|N|F|FR|NR|NC|FS|SC|PL|TM|PG|SS|ME|VL|Q|MO|DICT):/.test(l));
   codes.forEach(applyCode);
   const hs = lines.filter(l => /^H:/.test(l)).map(l => l.slice(2).trim()).filter(Boolean);
   if (hs.length) G.ledger = [...(G.ledger || []), ...hs];
@@ -366,6 +372,7 @@ PANELS.api = ['⚙ 설정 · 세이브', () => {
     <label>데이터 AI 모델 (코드화·요약 전담)<input class="panel-input" name="dataModel" list="models" value="${esc(CFG.dataModel)}"></label>
     <datalist id="models">${modelOpts().map(m => `<option value="${esc(m)}">`).join('')}</datalist>
     <p class="muted">${LIVE ? `OpenRouter 모델 ${LIVE.ids.length}개 확인됨 — 칸을 비우고 누르면 목록이 뜹니다` : '모델 목록 불러오는 중…'}</p>
+    <label>이야기 AI에 보낼 기억 예산 <select class="panel-input" name="budget">${[[2000, '절약 (약 1.5천 토큰)'], [3000, '기본 (약 2천 토큰, 권장)'], [5000, '넉넉 (약 3.5천 토큰)'], [8000, '최대 (약 5.5천 토큰)']].map(([v, t]) => `<option value="${v}" ${+CFG.budget === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <label>세이브 슬롯 이름<input class="panel-input" name="slot" value="${esc(CFG.slot)}"></label>
     <label class="row"><input type="checkbox" name="autosave" ${CFG.autosave ? 'checked' : ''}> 매 턴 자동 저장</label>
     <h4>선택 연출 (기본 꺼짐)</h4>
@@ -389,7 +396,7 @@ $('panBody').addEventListener('submit', e => {
   if (e.target.id !== 'apiForm') return;
   e.preventDefault();
   const f = new FormData(e.target);
-  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], dataModel: f.get('dataModel').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave'), amb: !!f.get('amb'), vib: !!f.get('vib'), locTitle: !!f.get('locTitle'), approach: !!f.get('approach') });
+  Object.assign(CFG, { key: f.get('key').trim(), model: f.get('model').trim() || MODELS[0], dataModel: f.get('dataModel').trim(), slot: f.get('slot').trim() || 'slot1', autosave: !!f.get('autosave'), amb: !!f.get('amb'), vib: !!f.get('vib'), locTitle: !!f.get('locTitle'), approach: !!f.get('approach'), budget: +f.get('budget') || 3000 });
   renderView();
   saveCfg(); SFX.ding();
   const bad = LIVE ? [CFG.model, CFG.dataModel].filter(m => m && !LIVE.ids.includes(m)) : [];
